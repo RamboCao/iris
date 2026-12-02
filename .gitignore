@@ -1,0 +1,46 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Environment & Secrets (Never commit API keys)
+.env
+.env.*
+!.env.example
+
+# Local caches, SQLite DBs & temporary test RAW samples
+*.sqlite
+*.sqlite3
+*.db
+.cache/
+test-samples/
+*.ARW
+*.arw
+*.CR3
+*.NEF
+*.DNG
+*.dng
+*.HEIC
+*.heic
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*

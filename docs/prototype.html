@@ -1,0 +1,1682 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iris — 风光批量 AI 暗房工作台（高保真交互原型 v5）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      height: 100%; width: 100%;
+      overflow: hidden;
+      background: #141416;
+      color: #ECECEF;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      font-size: 12px;
+      user-select: none;
+    }
+    .mono {
+      font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #34343B; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #484852; }
+
+    input[type="range"].lr-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: #323238;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].lr-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #ECECEF;
+      border: 1.5px solid #141416;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+    input[type="range"].lr-slider:hover::-webkit-slider-thumb { transform: scale(1.18); background: #FFFFFF; }
+    input[type="range"].lr-slider.ai-flash::-webkit-slider-thumb { background: #38BDF8; transform: scale(1.22); }
+    .track-temp { background: linear-gradient(90deg, #3B82F6 0%, #6E6E78 50%, #F59E0B 100%) !important; }
+    .track-tint { background: linear-gradient(90deg, #22C55E 0%, #6E6E78 50%, #EC4899 100%) !important; }
+    .track-cal-r { background: linear-gradient(90deg, #EC4899 0%, #EF4444 50%, #F59E0B 100%) !important; }
+    .track-cal-g { background: linear-gradient(90deg, #EAB308 0%, #22C55E 50%, #06B6D4 100%) !important; }
+    .track-cal-b { background: linear-gradient(90deg, #06B6D4 0%, #3B82F6 50%, #8B5CF6 100%) !important; }
+
+    .modal-backdrop { background: rgba(10, 10, 12, 0.68); backdrop-filter: blur(4px); }
+    ::selection { background: rgba(56, 189, 248, 0.3); color: #fff; }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- REAL-TIME SVG COLOR ENGINE (4-Channel Curve LUT + 3x3 Primaries & Cleanup Matrix) -->
+  <svg width="0" height="0" class="absolute pointer-events-none" aria-hidden="true">
+    <defs>
+      <filter id="iris-color-engine" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR id="lut-r" type="table" tableValues="0 0.25 0.5 0.75 1" />
+          <feFuncG id="lut-g" type="table" tableValues="0 0.25 0.5 0.75 1" />
+          <feFuncB id="lut-b" type="table" tableValues="0 0.25 0.5 0.75 1" />
+        </feComponentTransfer>
+        <feColorMatrix id="iris-color-matrix" type="matrix"
+          values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- ==================== TOP TOOLBAR (40px) ==================== -->
+  <header class="h-10 shrink-0 px-3 flex items-center justify-between border-b" style="background:#232327; border-color:#2E2E34;">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center gap-2 shrink-0">
+        <svg class="w-4 h-4 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9.5"/>
+          <line x1="14.31" y1="8" x2="20.05" y2="17.94"/><line x1="9.69" y1="8" x2="21.17" y2="8"/>
+          <line x1="7.38" y1="12" x2="13.12" y2="2.06"/><line x1="9.69" y1="16" x2="3.95" y2="6.06"/>
+          <line x1="14.31" y1="16" x2="2.83" y2="16"/><line x1="16.62" y1="12" x2="10.88" y2="21.94"/>
+        </svg>
+        <span class="font-semibold text-[13px] tracking-tight text-[#ECECEF]">Iris</span>
+      </div>
+      <span class="text-[#3F3F47]">|</span>
+      <div class="flex items-center gap-1.5 text-[#A0A0AA] truncate">
+        <span class="text-[#ECECEF] font-medium truncate">川西秋色_2026</span>
+        <span class="mono text-[11px] text-[#6E6E78]">284 张</span>
+      </div>
+      <div class="hidden md:flex items-center gap-1 ml-1 pl-2 border-l border-[#2E2E34]">
+        <button onclick="setFilter('all')" id="flt-all" class="px-2 py-0.5 rounded text-[11px] bg-[#2E2E34] text-[#ECECEF]">全部</button>
+        <button onclick="setFilter('pick')" id="flt-pick" class="px-2 py-0.5 rounded text-[11px] text-[#A0A0AA] hover:text-[#ECECEF]">仅保留 P</button>
+        <button onclick="setFilter('hideX')" id="flt-hideX" class="px-2 py-0.5 rounded text-[11px] text-[#A0A0AA] hover:text-[#ECECEF]">隐藏 X</button>
+      </div>
+    </div>
+
+    <!-- Center: Canvas View Modes -->
+    <div class="flex items-center gap-0.5 p-0.5 rounded-md border" style="background:#18181B; border-color:#2E2E34;">
+      <button onclick="setViewMode('grid')" id="vm-grid" title="网格视图 (G)" class="px-2 py-1 rounded text-[11px] flex items-center gap-1 text-[#A0A0AA] hover:text-[#ECECEF] transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span class="hidden sm:inline">网格</span>
+      </button>
+      <button onclick="setViewMode('single')" id="vm-single" title="单图精修 (E)" class="px-2 py-1 rounded text-[11px] flex items-center gap-1 bg-[#2E2E34] text-[#ECECEF] font-medium transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1.5"/></svg>
+        <span class="hidden sm:inline">精修</span>
+      </button>
+      <button onclick="setViewMode('split')" id="vm-split" title="左右分屏对比 (\)" class="px-2 py-1 rounded text-[11px] flex items-center gap-1 text-[#A0A0AA] hover:text-[#ECECEF] transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+        <span class="hidden sm:inline">分屏</span>
+      </button>
+      <button onclick="setViewMode('side')" id="vm-side" title="双图并排对比 (Y)" class="px-2 py-1 rounded text-[11px] flex items-center gap-1 text-[#A0A0AA] hover:text-[#ECECEF] transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="9" height="14" rx="1.2"/><rect x="13" y="5" width="9" height="14" rx="1.2"/></svg>
+        <span class="hidden sm:inline">并排</span>
+      </button>
+      <button onclick="setViewMode('multi')" id="vm-multi" title="代表图并排对比 (C)" class="px-2 py-1 rounded text-[11px] flex items-center gap-1 text-[#A0A0AA] hover:text-[#ECECEF] transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="6" height="14" rx="1"/><rect x="9" y="5" width="6" height="14" rx="1"/><rect x="16" y="5" width="6" height="14" rx="1"/></svg>
+        <span class="hidden sm:inline">代表图</span>
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button onmousedown="setPeek(true)" onmouseup="setPeek(false)" onmouseleave="setPeek(false)" ontouchstart="setPeek(true)" ontouchend="setPeek(false)"
+        class="px-2.5 py-1 rounded text-[11px] border border-[#3F3F47] text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30] transition flex items-center gap-1.5" title="按住 Space 对比原片">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>按住对比原片</span>
+      </button>
+      <button onclick="openModal('export')" class="px-3 py-1 rounded text-[11px] font-medium bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>导出</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- LEFT NARROW TOOL RAIL (44px) -->
+    <aside id="left-rail" class="w-11 shrink-0 border-r flex flex-col items-center justify-between py-2.5" style="background:#1C1C1F; border-color:#2E2E34;">
+      <div class="flex flex-col items-center gap-2">
+        <button onclick="setViewMode('grid')" title="图库网格 (G)" class="w-8 h-8 rounded flex items-center justify-center text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30] transition">
+          <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+        <button onclick="togglePresetsDrawer()" id="rail-presets" title="个人风格预设库" class="w-8 h-8 rounded flex items-center justify-center text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30] transition">
+          <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>
+        </button>
+        <button onclick="toggleQuickAIBar()" title="快捷 AI 指令条 (Cmd/Ctrl+K)" class="w-8 h-8 rounded flex items-center justify-center text-[#38BDF8] hover:bg-[#2A2A30] transition">
+          <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+        </button>
+      </div>
+      <div class="flex flex-col items-center gap-2">
+        <button onclick="openModal('api')" title="云端 API 设置 (OpenAI / Gemini)" class="w-8 h-8 rounded flex items-center justify-center text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30] transition relative">
+          <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="w-1.5 h-1.5 rounded-full bg-[#22C55E] absolute top-1.5 right-1.5"></span>
+        </button>
+        <button onclick="openModal('shortcuts')" title="快捷键速查" class="w-8 h-8 rounded flex items-center justify-center text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30] transition">
+          <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- COLLAPSIBLE PRESETS DRAWER -->
+    <aside id="presets-drawer" class="hidden w-52 shrink-0 border-r flex flex-col overflow-hidden" style="background:#1A1A1D; border-color:#2E2E34;">
+      <div class="px-3 py-2.5 border-b border-[#2E2E34] flex items-center justify-between">
+        <span class="font-semibold text-[#ECECEF]">我的风格预设</span>
+        <button onclick="togglePresetsDrawer()" class="text-[#6E6E78] hover:text-[#ECECEF]">✕</button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-2" id="presets-list"></div>
+      <div class="p-2.5 border-t border-[#2E2E34] space-y-1.5">
+        <button onclick="saveCurrentAsPreset()" class="w-full py-1.5 rounded bg-[#2A2A30] hover:bg-[#34343C] text-[#ECECEF] border border-[#3F3F47] text-[11px] font-medium transition">+ 保存当前调色为预设</button>
+      </div>
+    </aside>
+
+    <!-- CENTER NEUTRAL DARKROOM CANVAS -->
+    <main class="flex-1 min-w-0 relative flex flex-col items-center justify-center overflow-hidden p-4" style="background:#141416;">
+
+      <!-- VIEW 1: SINGLE & SPLIT -->
+      <div id="stage-single" class="relative w-full h-full flex items-center justify-center">
+        <div id="photo-frame" class="relative max-w-full max-h-full aspect-[3/2] rounded-[2px] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.65)]" style="width: min(100%, calc((100vh - 200px) * 1.5));">
+          <img id="img-graded" src="./assets/sample_snow_lake.jpg" alt="Graded" class="w-full h-full object-cover transition-transform duration-150" />
+          <!-- Dynamic Container for ALL Active Universal Mask Layers (Effects + Heatmaps) -->
+          <div id="mask-layers-fx" class="pointer-events-none absolute inset-0"></div>
+          <div id="mask-layers-hm" class="pointer-events-none absolute inset-0"></div>
+          <!-- Interactive Handle for Currently Selected Mask Layer -->
+          <div id="active-mask-handle" class="hidden absolute z-10 border border-dashed border-[#38BDF8] rounded-full cursor-move shadow-[0_0_0_1px_rgba(0,0,0,0.65)]">
+            <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[#38BDF8] border-2 border-[#141416] shadow"></div>
+            <div id="active-mask-tag" class="absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#141416]/90 border border-[#38BDF8]/50 text-[9px] text-[#38BDF8] whitespace-nowrap pointer-events-none">蒙版 1 · 拖动位置</div>
+            <div id="active-mask-resize" title="拖动调整大小" class="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-white border-2 border-[#38BDF8] cursor-nwse-resize shadow"></div>
+          </div>
+          <!-- Vignette -->
+          <div id="vignette-overlay" class="pointer-events-none absolute inset-0" style="opacity:0; background: radial-gradient(circle, rgba(0,0,0,0) 52%, rgba(0,0,0,0.85) 100%);"></div>
+
+          <!-- Split Before -->
+          <div id="split-before-wrap" class="hidden absolute inset-0 overflow-hidden" style="clip-path: inset(0 50% 0 0);">
+            <img id="img-original" src="./assets/sample_snow_lake.jpg" alt="Original" class="w-full h-full object-cover" />
+            <span class="absolute top-3 left-3 px-2 py-0.5 rounded text-[11px] bg-black/70 text-[#ECECEF]">原片 RAW</span>
+          </div>
+          <div id="split-divider" class="hidden absolute inset-y-0 w-0.5 bg-white/85 cursor-ew-resize z-20" style="left:50%;">
+            <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#1C1C1F] border border-white/80 flex items-center justify-center shadow-lg">
+              <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 3 12 9 6"/><polyline points="15 6 21 12 15 18"/></svg>
+            </div>
+          </div>
+
+          <div id="peek-badge" class="hidden absolute top-3 right-3 px-2.5 py-1 rounded text-[11px] font-medium bg-black/75 text-[#F59E0B] border border-[#F59E0B]/40">
+            原片 (Before · 松开恢复)
+          </div>
+          <div id="split-after-badge" class="hidden absolute top-3 right-3 px-2 py-0.5 rounded text-[11px] bg-[#38BDF8]/90 text-[#09090B] font-medium">
+            调色后 (After)
+          </div>
+        </div>
+
+        <!-- Bottom-Left EXIF HUD -->
+        <div class="absolute bottom-2.5 left-3 flex items-center gap-2 px-2.5 py-1 rounded bg-[#1C1C1F]/90 border border-[#2E2E34] text-[11px]">
+          <span id="hud-flag" class="inline-flex items-center"></span>
+          <span id="hud-exif" class="mono text-[#A0A0AA]">DSC04812.ARW · SONY A7M4 · 35mm · f/8 · 1/250s · ISO 100</span>
+          <span class="text-[#3F3F47]">·</span>
+          <span id="hud-stars" class="text-[#F59E0B] tracking-wider">★★★★</span>
+        </div>
+      </div>
+
+      <!-- VIEW 2: SIDE-BY-SIDE COMPARE (Y) -->
+      <div id="stage-side" class="hidden w-full h-full flex flex-col justify-center gap-3 px-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-[#ECECEF]">双图并排对比 (Before | After)</span>
+            <div class="inline-flex p-0.5 rounded bg-[#1C1C1F] border border-[#2E2E34] text-[10px]">
+              <button onclick="setSideBase('raw')" id="sb-raw" class="px-2 py-0.5 rounded bg-[#2E2E34] text-[#ECECEF]">对比原始 RAW</button>
+              <button onclick="setSideBase('lastAI')" id="sb-lastAI" class="px-2 py-0.5 rounded text-[#A0A0AA] hover:text-[#ECECEF]">对比本轮 AI 改前</button>
+            </div>
+          </div>
+          <span class="mono text-[11px] text-[#38BDF8] truncate max-w-md" id="side-diff-summary"></span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 items-center">
+          <div class="rounded-lg overflow-hidden border border-[#2E2E34] bg-[#1C1C1F]">
+            <div class="aspect-[3/2] relative overflow-hidden">
+              <img id="side-before-img" src="./assets/sample_snow_lake.jpg" class="w-full h-full object-cover" alt="Before" />
+              <span id="side-before-label" class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[11px] bg-black/75 text-[#F59E0B] border border-[#F59E0B]/40">原片 RAW</span>
+            </div>
+          </div>
+          <div class="rounded-lg overflow-hidden border border-[#38BDF8]/60 bg-[#1C1C1F]">
+            <div class="aspect-[3/2] relative overflow-hidden">
+              <img id="side-after-img" src="./assets/sample_snow_lake.jpg" class="w-full h-full object-cover" alt="After" />
+              <div id="side-after-masks" class="pointer-events-none absolute inset-0"></div>
+              <span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[11px] bg-[#38BDF8] text-[#09090B] font-medium">当前成片</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 3: MULTI-PHOTO REPRESENTATIVE COMPARE (C) -->
+      <div id="stage-multi" class="hidden w-full h-full flex flex-col justify-center gap-3 px-2">
+        <div class="flex items-center justify-between text-xs px-1">
+          <div>
+            <span class="font-semibold text-[#ECECEF]">代表图并排预览（3 张跨光线样片）</span>
+            <span class="text-[#A0A0AA] ml-2">确认跨光线风格一致性后，再点右下角批量同步整组</span>
+          </div>
+          <span class="px-2 py-0.5 rounded bg-[#232327] border border-[#2E2E34] text-[11px] text-[#38BDF8]">智能微调 (±0.7EV)</span>
+        </div>
+        <div class="grid grid-cols-3 gap-3" id="multi-grid"></div>
+      </div>
+
+      <!-- VIEW 4: GROUP GRID (G) -->
+      <div id="stage-grid" class="hidden w-full h-full overflow-y-auto p-2">
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3" id="gallery-grid"></div>
+      </div>
+
+      <!-- GLOBAL QUICK AI BAR (Cmd/Ctrl+K from ANY Tab — zero switching!) -->
+      <div id="quick-ai-bar" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-3">
+        <div class="p-2 rounded-xl bg-[#1C1E26]/95 border border-[#38BDF8] shadow-2xl backdrop-blur-md flex items-center gap-2">
+          <svg class="w-4 h-4 text-[#38BDF8] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+          <input id="quick-ai-input" type="text" placeholder="快捷 AI 微调（例如：给远山建个去灰蒙版 / 拉 S 曲线 / 去掉黄紫杂色）..."
+            class="flex-1 bg-transparent text-xs text-[#ECECEF] placeholder-[#6E6E78] outline-none" />
+          <button onclick="runQuickAIBar()" class="px-2.5 py-1 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] text-[11px] font-medium shrink-0">执行 ↵</button>
+          <button onclick="toggleQuickAIBar(false)" class="text-[#6E6E78] hover:text-[#ECECEF] px-1">✕</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== RIGHT INSPECTOR: ZERO-STACKING 4-TAB WORKSPACE (320px) ==================== -->
+    <aside id="right-panel" class="w-[320px] shrink-0 border-l flex flex-col min-h-0 overflow-hidden" style="background:#1C1C1F; border-color:#2E2E34;">
+
+      <!-- 1. PINNED COMPACT RGB HISTOGRAM -->
+      <div class="px-3 pt-2.5 pb-2 border-b border-[#2E2E34] shrink-0">
+        <div class="flex items-center justify-between mb-1 text-[10px]">
+          <span class="text-[#A0A0AA] font-medium">RGB 直方图</span>
+          <span class="mono text-[#6E6E78]">Linear → sRGB</span>
+        </div>
+        <div class="relative h-[46px] rounded bg-[#141416] border border-[#2A2A30] overflow-hidden">
+          <canvas id="hist-canvas" width="294" height="46" class="w-full h-full block"></canvas>
+          <span id="clip-shadow" class="hidden absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span>
+          <span id="clip-highlight" class="hidden absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#EF4444]"></span>
+        </div>
+      </div>
+
+      <!-- 2. PRIMARY 4-TAB SWITCHER (AI | 调色 | 蒙版 | 裁剪 — Eliminates Stacking!) -->
+      <div class="px-2.5 py-2 border-b border-[#2E2E34] shrink-0" style="background:#19191C;">
+        <div class="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#141416] border border-[#2A2A30]">
+          <button onclick="setRightTab('ai')" id="rt-ai" class="py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition bg-[#2A2A32] text-[#38BDF8]">
+            <span>AI</span>
+          </button>
+          <button onclick="setRightTab('edit')" id="rt-edit" class="py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition text-[#A0A0AA] hover:text-[#ECECEF] relative">
+            <span>调色</span>
+            <span id="badge-rt-edit" class="hidden w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span>
+          </button>
+          <button onclick="setRightTab('mask')" id="rt-mask" class="py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition text-[#A0A0AA] hover:text-[#ECECEF] relative">
+            <span>蒙版</span>
+            <span id="badge-rt-mask" class="hidden w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span>
+          </button>
+          <button onclick="setRightTab('crop')" id="rt-crop" class="py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition text-[#A0A0AA] hover:text-[#ECECEF]">
+            <span>裁剪</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. ACTIVE TAB CONTENT (Clean, Spacious, Single-Focus — No Long Scroll Pileup) -->
+      <div class="flex-1 min-h-0 overflow-y-auto">
+
+        <!-- ============ TAB 1: AI WORKSPACE ============ -->
+        <div id="panel-rt-ai" class="p-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[#ECECEF]">自然语言 / 参考图调图</span>
+            <button onclick="openModal('api')" id="ai-model-pill" class="mono text-[10px] px-1.5 py-0.5 rounded bg-[#23262E] text-[#A0A0AA] hover:text-[#38BDF8] border border-[#2E3340]">gpt-4o (Vision)</button>
+          </div>
+
+          <div id="ref-chip" class="hidden flex items-center justify-between px-2 py-1 rounded bg-[#23262E] border border-[#38BDF8]/40 text-[11px]">
+            <div class="flex items-center gap-2 min-w-0">
+              <img src="./assets/sample_lake_sunset.jpg" class="w-6 h-4 rounded-sm object-cover shrink-0" alt="Ref" />
+              <span class="truncate text-[#ECECEF]">参考图：日落暖金样本.jpg</span>
+            </div>
+            <button onclick="toggleRefPhoto(false)" class="text-[#A0A0AA] hover:text-[#ECECEF]">✕</button>
+          </div>
+
+          <div class="rounded-lg border border-[#343844] focus-within:border-[#38BDF8] bg-[#141519] transition">
+            <textarea id="ai-input" rows="3" placeholder="描述你想调整的光影、色彩或局部区域，例如：给远处雪山建一个蒙版局部去灰，前景保持柔和..."
+              class="w-full bg-transparent px-2.5 pt-2 pb-1 text-[12px] text-[#ECECEF] placeholder-[#6E6E78] resize-none outline-none leading-relaxed"></textarea>
+            <div class="flex items-center justify-between px-2 pb-2 pt-1">
+              <button onclick="toggleRefPhoto(true)" class="text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[#23262E]">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                <span>参考图</span>
+              </button>
+              <div class="flex items-center gap-1.5">
+                <button onclick="retryLastAI()" id="btn-ai-retry" class="hidden text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] px-1.5 py-0.5 rounded hover:bg-[#23262E]">换个方向</button>
+                <button onclick="runAIPrompt()" id="btn-ai-send" class="px-3 py-1 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] text-[11px] font-medium">调图 ↵</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Clean Decoupled Prompt Starters -->
+          <div class="space-y-1.5">
+            <div class="text-[10px] text-[#6E6E78]">常用指令示例（各维度独立可控）：</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="quickPrompt('给远处雪山建个局部蒙版去灰，前景雾气保留')" class="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[11px] text-[#ECECEF] transition">局部远山去灰</button>
+              <button onclick="quickPrompt('去掉画面发脏的黄紫杂色，让雪山色彩变干净')" class="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] transition">剔除黄紫杂色</button>
+              <button onclick="quickPrompt('拉一条柔和 S 曲线，高光压回来出细节')" class="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] transition">柔和 S 曲线</button>
+              <button onclick="quickPrompt('三原色蓝原色偏青、红原色微暖，做电影青橙')" class="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] transition">三原色青橙</button>
+            </div>
+          </div>
+
+          <div id="ai-loading" class="hidden flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#141519] border border-[#2E3340] text-[11px] text-[#38BDF8]">
+            <span>正在解析 1024px 分析图并生成无损配方...</span>
+            <span class="mono text-[10px] text-[#6E6E78]">~1.0s</span>
+          </div>
+
+          <!-- Structured AI Change Diff Inspector (Direct Transparency!) -->
+          <div id="ai-diff-card" class="hidden rounded-lg bg-[#141416] border border-[#2E2E34] overflow-hidden">
+            <div class="px-2.5 py-2 border-b border-[#232327] flex items-center justify-between">
+              <span class="text-[11px] font-medium text-[#ECECEF]">本轮 AI 参数与曲线改动</span>
+              <button onmousedown="setPeekStep(0)" onmouseup="clearPeekStep()" onmouseleave="clearPeekStep()" ontouchstart="setPeekStep(0)" ontouchend="clearPeekStep()"
+                class="px-2 py-0.5 rounded text-[10px] text-[#F59E0B] bg-[#F59E0B]/10 hover:bg-[#F59E0B]/20 border border-[#F59E0B]/30">按住对比本轮</button>
+            </div>
+            <div id="ai-diff-rows" class="p-2.5 space-y-1.5 text-[11px]"></div>
+          </div>
+
+          <!-- Conversation History -->
+          <div class="space-y-1.5">
+            <div id="ai-history-title" class="hidden text-[10px] text-[#6E6E78]">多轮调整记录（点击可撤回）</div>
+            <div id="ai-history" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <!-- ============ TAB 2: GLOBAL EDIT (4 Clean Sub-Tabs: 光影 | 曲线 | 色彩 | 校准) ============ -->
+        <div id="panel-rt-edit" class="hidden p-3 space-y-3.5">
+          <!-- Sub-tab Pills -->
+          <div class="grid grid-cols-4 gap-1 text-[11px]">
+            <button onclick="setEditSub('light')" id="es-light" class="py-1 rounded border border-[#38BDF8] bg-[#38BDF8]/12 text-[#ECECEF] font-medium transition relative">光影<span id="dot-es-light" class="hidden ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span></button>
+            <button onclick="setEditSub('curve')" id="es-curve" class="py-1 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF] transition relative">曲线<span id="dot-es-curve" class="hidden ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span></button>
+            <button onclick="setEditSub('color')" id="es-color" class="py-1 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF] transition relative">色彩<span id="dot-es-color" class="hidden ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span></button>
+            <button onclick="setEditSub('cal')"   id="es-cal"   class="py-1 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF] transition relative">校准<span id="dot-es-cal"   class="hidden ml-1 inline-block w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span></button>
+          </div>
+
+          <!-- Sub 2.1: 光影 (Light & Global Dehaze) -->
+          <div id="sub-light" class="space-y-3">
+            <div class="flex items-center justify-between text-[11px]"><span class="font-semibold text-[#ECECEF]">全局光影与通透</span><button onclick="resetSection('light')" class="text-[10px] text-[#6E6E78] hover:text-[#ECECEF]">重置本页</button></div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">曝光度</span><span class="mono text-[#ECECEF]" id="val-exposure">0.00 EV</span></div>
+              <input type="range" id="sl-exposure" min="-200" max="200" value="0" class="lr-slider" oninput="onSlider('exposure', this.value/100)" ondblclick="onSlider('exposure', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">对比度</span><span class="mono text-[#ECECEF]" id="val-contrast">0</span></div>
+              <input type="range" id="sl-contrast" min="-100" max="100" value="0" class="lr-slider" oninput="onSlider('contrast', +this.value)" ondblclick="onSlider('contrast', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">高光 (Sigmoid 滚落)</span><span class="mono text-[#ECECEF]" id="val-highlights">0</span></div>
+              <input type="range" id="sl-highlights" min="-100" max="100" value="0" class="lr-slider" oninput="onSlider('highlights', +this.value)" ondblclick="onSlider('highlights', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">阴影</span><span class="mono text-[#ECECEF]" id="val-shadows">0</span></div>
+              <input type="range" id="sl-shadows" min="-100" max="100" value="0" class="lr-slider" oninput="onSlider('shadows', +this.value)" ondblclick="onSlider('shadows', 0)" />
+            </div>
+            <div class="pt-2 border-t border-[#26262C] space-y-3">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">全局去灰 (Global Dehaze)</span><span class="mono text-[#ECECEF]" id="val-dehaze">0</span></div>
+                <input type="range" id="sl-dehaze" min="0" max="100" value="0" class="lr-slider" oninput="onSlider('dehaze', +this.value)" ondblclick="onSlider('dehaze', 0)" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">暗角</span><span class="mono text-[#ECECEF]" id="val-vignette">0</span></div>
+                <input type="range" id="sl-vignette" min="0" max="100" value="0" class="lr-slider" oninput="onSlider('vignette', +this.value)" ondblclick="onSlider('vignette', 0)" />
+              </div>
+              <button onclick="setRightTab('mask')" class="w-full py-1.5 rounded border border-[#2E2E34] bg-[#141416] hover:border-[#38BDF8] text-[#A0A0AA] hover:text-[#38BDF8] text-[11px] transition">
+                需要局部区域去灰 / 压暗？前往「蒙版」图层 →
+              </button>
+            </div>
+          </div>
+
+          <!-- Sub 2.2: 色调曲线 (Spacious 4-Channel Curve) -->
+          <div id="sub-curve" class="hidden space-y-3">
+            <div class="flex items-center justify-between text-[11px]"><span class="font-semibold text-[#ECECEF]">四通道色调曲线</span><button onclick="resetCurve()" class="text-[10px] text-[#6E6E78] hover:text-[#ECECEF]">重置当前通道</button></div>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1">
+                <button onclick="setCurveChannel('rgb')" id="cc-rgb" class="px-2.5 py-1 rounded text-[10px] font-medium bg-[#ECECEF] text-[#141416]">RGB</button>
+                <button onclick="setCurveChannel('r')" id="cc-r" class="px-2 py-1 rounded text-[10px] bg-[#141416] text-[#EF4444] border border-[#2E2E34]">红 R</button>
+                <button onclick="setCurveChannel('g')" id="cc-g" class="px-2 py-1 rounded text-[10px] bg-[#141416] text-[#22C55E] border border-[#2E2E34]">绿 G</button>
+                <button onclick="setCurveChannel('b')" id="cc-b" class="px-2 py-1 rounded text-[10px] bg-[#141416] text-[#38BDF8] border border-[#2E2E34]">蓝 B</button>
+              </div>
+              <div class="flex gap-1 text-[10px]">
+                <button onclick="applyCurvePreset('s')" class="px-2 py-1 rounded bg-[#232327] hover:bg-[#2E2E34] text-[#A0A0AA] hover:text-[#ECECEF]">S 曲线</button>
+                <button onclick="applyCurvePreset('matte')" class="px-2 py-1 rounded bg-[#232327] hover:bg-[#2E2E34] text-[#A0A0AA] hover:text-[#ECECEF]">抬黑</button>
+              </div>
+            </div>
+            <div class="relative rounded-lg bg-[#141416] border border-[#2E2E34] overflow-hidden">
+              <canvas id="curve-canvas" width="294" height="210" class="w-full h-[210px] block cursor-crosshair"></canvas>
+              <div id="curve-diff-legend" class="hidden absolute top-2 left-2 px-2 py-0.5 rounded bg-[#1C1C1F]/90 border border-[#2E2E34] text-[10px] flex items-center gap-2 pointer-events-none">
+                <span class="text-[#F59E0B]">- - 改前</span>
+                <span class="text-[#38BDF8]">── AI 改后</span>
+              </div>
+              <div class="absolute bottom-1.5 right-2 text-[10px] text-[#6E6E78] pointer-events-none">拖拽 5 个锚点 · 双击重置</div>
+            </div>
+          </div>
+
+          <!-- Sub 2.3: 色彩 (White Balance + 8-Color HSL + Pure Color Cleanup) -->
+          <div id="sub-color" class="hidden space-y-3">
+            <div class="flex items-center justify-between text-[11px]"><span class="font-semibold text-[#ECECEF]">白平衡与色彩</span><button onclick="resetSection('color')" class="text-[10px] text-[#6E6E78] hover:text-[#ECECEF]">重置本页</button></div>
+            <div class="space-y-2">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">色温</span><span class="mono text-[#ECECEF]" id="val-temp">5500 K</span></div>
+                <input type="range" id="sl-temp" min="-50" max="50" value="0" class="lr-slider track-temp" oninput="onSlider('temp', +this.value)" ondblclick="onSlider('temp', 0)" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">色调</span><span class="mono text-[#ECECEF]" id="val-tint">0</span></div>
+                <input type="range" id="sl-tint" min="-50" max="50" value="0" class="lr-slider track-tint" oninput="onSlider('tint', +this.value)" ondblclick="onSlider('tint', 0)" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">自然饱和度</span><span class="mono text-[#ECECEF]" id="val-vibrance">0</span></div>
+                <input type="range" id="sl-vibrance" min="-100" max="100" value="0" class="lr-slider" oninput="onSlider('vibrance', +this.value)" ondblclick="onSlider('vibrance', 0)" />
+              </div>
+            </div>
+
+            <!-- 8-Color HSL -->
+            <div class="pt-2.5 border-t border-[#26262C] space-y-2">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-medium text-[#ECECEF]" id="hsl-active-label">HSL · 蓝色 (Blue)</span>
+              </div>
+              <div class="flex items-center justify-between gap-1" id="hsl-swatches"></div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">色相</span><span class="mono text-[#ECECEF]" id="val-hsl-h">0</span></div>
+                <input type="range" id="sl-hsl-h" min="-100" max="100" value="0" class="lr-slider" oninput="onHslSlider('h', +this.value)" ondblclick="onHslSlider('h', 0)" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">饱和度</span><span class="mono text-[#ECECEF]" id="val-hsl-s">0</span></div>
+                <input type="range" id="sl-hsl-s" min="-100" max="100" value="0" class="lr-slider" oninput="onHslSlider('s', +this.value)" ondblclick="onHslSlider('s', 0)" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">明度</span><span class="mono text-[#ECECEF]" id="val-hsl-l">0</span></div>
+                <input type="range" id="sl-hsl-l" min="-100" max="100" value="0" class="lr-slider" oninput="onHslSlider('l', +this.value)" ondblclick="onHslSlider('l', 0)" />
+              </div>
+            </div>
+
+            <!-- Pure Color Cleanup (Suppress muddy color channels) -->
+            <div class="pt-2.5 border-t border-[#26262C] space-y-1.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-[#A0A0AA]">快速压制发脏杂色通道（纯色彩）</span>
+                <span class="mono text-[10px] text-[#38BDF8]" id="suppressed-count">0 项</span>
+              </div>
+              <div class="flex items-center justify-between gap-1" id="suppress-dots"></div>
+            </div>
+          </div>
+
+          <!-- Sub 2.4: 三原色校准 (Independent Calibration Panel) -->
+          <div id="sub-cal" class="hidden space-y-3">
+            <div class="flex items-center justify-between text-[11px]"><span class="font-semibold text-[#ECECEF]">三原色校准 (Calibration)</span><button onclick="resetSection('cal')" class="text-[10px] text-[#6E6E78] hover:text-[#ECECEF]">重置本页</button></div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">阴影色调</span><span class="mono text-[#ECECEF]" id="val-calShadowTint">0</span></div>
+              <input type="range" id="sl-calShadowTint" min="-50" max="50" value="0" class="lr-slider track-tint" oninput="onSlider('calShadowTint', +this.value)" ondblclick="onSlider('calShadowTint', 0)" />
+            </div>
+            <div class="pt-2 border-t border-[#26262C] space-y-2">
+              <div class="text-[11px] font-medium text-[#EF4444]">红原色 (Red Primary)</div>
+              <div class="flex items-center gap-2"><span class="w-8 text-[10px] text-[#A0A0AA]">色相</span><input type="range" id="sl-calRedH" min="-50" max="50" value="0" class="lr-slider track-cal-r flex-1" oninput="onSlider('calRedH', +this.value)" ondblclick="onSlider('calRedH', 0)" /><span class="mono w-8 text-right text-[10px]" id="val-calRedH">0</span></div>
+              <div class="flex items-center gap-2"><span class="w-8 text-[10px] text-[#A0A0AA]">饱和</span><input type="range" id="sl-calRedS" min="-50" max="50" value="0" class="lr-slider flex-1" oninput="onSlider('calRedS', +this.value)" ondblclick="onSlider('calRedS', 0)" /><span class="mono w-8 text-right text-[10px]" id="val-calRedS">0</span></div>
+            </div>
+            <div class="pt-2 border-t border-[#26262C] space-y-2">
+              <div class="text-[11px] font-medium text-[#22C55E]">绿原色 (Green Primary)</div>
+              <div class="flex items-center gap-2"><span class="w-8 text-[10px] text-[#A0A0AA]">色相</span><input type="range" id="sl-calGreenH" min="-50" max="50" value="0" class="lr-slider track-cal-g flex-1" oninput="onSlider('calGreenH', +this.value)" ondblclick="onSlider('calGreenH', 0)" /><span class="mono w-8 text-right text-[10px]" id="val-calGreenH">0</span></div>
+              <div class="flex items-center gap-2"><span class="w-8 text-[10px] text-[#A0A0AA]">饱和</span><input type="range" id="sl-calGreenS" min="-50" max="50" value="0" class="lr-slider flex-1" oninput="onSlider('calGreenS', +this.value)" ondblclick="onSlider('calGreenS', 0)" /><span class="mono w-8 text-right text-[10px]" id="val-calGreenS">0</span></div>
+            </div>
+            <div class="pt-2 border-t border-[#26262C] space-y-2">
+              <div class="text-[11px] font-medium text-[#38BDF8]">蓝原色 (Blue Primary)</div>
+              <div class="flex items-center gap-2"><span class="w-8 text-[10px] text-[#A0A0AA]">色相</span><input type="range" id="sl-calBlueH" min="-50" max="50" value="0" class="lr-slider track-cal-b flex-1" oninput="onSlider('calBlueH', +this.value)" ondblclick="onSlider('calBlueH', 0)" /><span class="mono w-8 text-right text-[10px]" id="val-calBlueH">0</span></div>
+              <div class="flex items-center gap-2"><span class="w-8 text-[10px] text-[#A0A0AA]">饱和</span><input type="range" id="sl-calBlueS" min="-50" max="50" value="0" class="lr-slider flex-1" oninput="onSlider('calBlueS', +this.value)" ondblclick="onSlider('calBlueS', 0)" /><span class="mono w-8 text-right text-[10px]" id="val-calBlueS">0</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ TAB 3: UNIVERSAL MULTI-LAYER MASKING SYSTEM ============ -->
+        <div id="panel-rt-mask" class="hidden p-3 space-y-3.5">
+          <!-- Add New Universal Mask Layer -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-[#ECECEF]">局部蒙版图层</span>
+              <div class="flex items-center gap-2 text-[10px] text-[#A0A0AA]">
+                <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chk-mask-hm" onchange="toggleMaskHeatmap(this.checked)" class="accent-[#EF4444]" /><span>热区 (O)</span></label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chk-mask-hd" checked onchange="toggleMaskHandle(this.checked)" class="accent-[#38BDF8]" /><span>选框</span></label>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+              <button onclick="addMaskLayer('radial')" class="py-1.5 rounded-md border border-[#3F3F47] bg-[#232327] hover:border-[#38BDF8] text-[#ECECEF] transition">+ 椭圆区域蒙版</button>
+              <button onclick="addMaskLayer('linear')" class="py-1.5 rounded-md border border-[#3F3F47] bg-[#232327] hover:border-[#38BDF8] text-[#ECECEF] transition">+ 线性渐变蒙版</button>
+            </div>
+          </div>
+
+          <!-- Mask Layers List -->
+          <div id="mask-layers-list" class="space-y-1.5"></div>
+
+          <!-- Universal Local Adjustments for Selected Mask Layer -->
+          <div id="mask-editor-box" class="hidden pt-3 border-t border-[#2E2E34] space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-[#38BDF8]" id="mask-editor-title">调整：蒙版 1</span>
+              <div class="flex items-center gap-2 text-[10px]">
+                <button onclick="toggleSelectedMaskInvert()" id="btn-mask-invert" class="px-1.5 py-0.5 rounded border border-[#2E2E34] text-[#A0A0AA] hover:text-[#ECECEF]">反选区域</button>
+                <button onclick="resetSelectedMask()" class="text-[#6E6E78] hover:text-[#ECECEF]">归零</button>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">局部去灰 (Dehaze)</span><span class="mono text-[#ECECEF]" id="val-m-dehaze">0</span></div>
+              <input type="range" id="sl-m-dehaze" min="0" max="100" value="0" class="lr-slider" oninput="onMaskProp('dehaze', +this.value)" ondblclick="onMaskProp('dehaze', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">局部曝光</span><span class="mono text-[#ECECEF]" id="val-m-exposure">0.00 EV</span></div>
+              <input type="range" id="sl-m-exposure" min="-150" max="150" value="0" class="lr-slider" oninput="onMaskProp('exposure', this.value/100)" ondblclick="onMaskProp('exposure', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">局部对比度</span><span class="mono text-[#ECECEF]" id="val-m-contrast">0</span></div>
+              <input type="range" id="sl-m-contrast" min="-60" max="80" value="0" class="lr-slider" oninput="onMaskProp('contrast', +this.value)" ondblclick="onMaskProp('contrast', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">局部饱和度</span><span class="mono text-[#ECECEF]" id="val-m-saturation">0</span></div>
+              <input type="range" id="sl-m-saturation" min="-80" max="80" value="0" class="lr-slider" oninput="onMaskProp('saturation', +this.value)" ondblclick="onMaskProp('saturation', 0)" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">边缘羽化 (Feather)</span><span class="mono text-[#ECECEF]" id="val-m-feather">55%</span></div>
+              <input type="range" id="sl-m-feather" min="15" max="90" value="55" class="lr-slider" oninput="onMaskProp('feather', +this.value)" />
+            </div>
+          </div>
+
+          <!-- Empty State when no masks exist -->
+          <div id="mask-empty-hint" class="p-4 rounded-lg bg-[#141416] border border-dashed border-[#2E2E34] text-center space-y-1.5 text-[11px] text-[#6E6E78]">
+            <div>当前照片还没有局部蒙版</div>
+            <div>点击上方按钮新建椭圆或渐变蒙版，可任意叠加多层，对指定区域做去灰、压暗天空或提亮局部。</div>
+          </div>
+        </div>
+
+        <!-- ============ TAB 4: CROP & STRAIGHTEN ============ -->
+        <div id="panel-rt-crop" class="hidden p-3 space-y-4">
+          <div class="flex items-center justify-between text-[11px]"><span class="font-semibold text-[#ECECEF]">裁剪与地平线拉直</span><button onclick="onSlider('rotate', 0)" class="text-[10px] text-[#6E6E78] hover:text-[#ECECEF]">重置</button></div>
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-[11px]"><span class="text-[#A0A0AA]">旋转角度</span><span class="mono text-[#ECECEF]" id="val-rotate">0.0°</span></div>
+            <input type="range" id="sl-rotate" min="-150" max="150" value="0" class="lr-slider" oninput="onSlider('rotate', this.value/10)" ondblclick="onSlider('rotate', 0)" />
+          </div>
+          <div class="space-y-2">
+            <div class="text-[11px] text-[#A0A0AA]">画幅比例</div>
+            <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+              <button class="py-1.5 rounded border border-[#38BDF8] bg-[#38BDF8]/12 text-[#ECECEF]">原比例 3:2</button>
+              <button class="py-1.5 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF]">16:9 延时宽屏</button>
+              <button class="py-1.5 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF]">4:3 传统画幅</button>
+              <button class="py-1.5 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF]">9:16 手机竖屏</button>
+            </div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-[#141416] border border-[#2E2E34] text-[10px] text-[#6E6E78] leading-relaxed">
+            防误切保护：批量同步到整组时，默认不同步裁剪与旋转；如需统一三脚架延时组的 16:9 画幅，可在批量同步弹窗中勾选。
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== BOTTOM GROUP BAR + FILMSTRIP ==================== -->
+  <footer class="shrink-0 border-t flex flex-col" style="background:#232327; border-color:#2E2E34;">
+    <div class="h-[34px] px-3 flex items-center justify-between border-b border-[#2E2E34] gap-2">
+      <div class="flex items-center gap-1.5 overflow-x-auto" id="group-tabs"></div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="openModal('timelapse')" class="px-2.5 py-1 rounded text-[11px] border border-[#3F3F47] bg-[#1C1C1F] hover:bg-[#2A2A30] text-[#ECECEF] transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-[#F59E0B]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+          <span>合成延时视频</span>
+        </button>
+        <button onclick="openModal('batch')" class="px-3 py-1 rounded text-[11px] font-medium bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <span id="btn-batch-label">批量同步本组</span>
+        </button>
+      </div>
+    </div>
+    <div class="h-[80px] px-3 py-1.5 flex items-center gap-2 overflow-x-auto" style="background:#1A1A1D;" id="filmstrip"></div>
+  </footer>
+
+  <div id="toast" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg bg-[#2A2A30] border border-[#38BDF8]/50 text-[#ECECEF] text-xs shadow-2xl"></div>
+
+  <!-- ==================== MODALS ==================== -->
+  <div id="modal-batch" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between"><span class="font-semibold text-[13px]">批量自适应同步到整组</span><button onclick="closeModals()" class="text-[#6E6E78] hover:text-[#ECECEF]">✕</button></div>
+      <div class="p-4 space-y-4">
+        <div class="text-xs text-[#A0A0AA]">锁定当前样片的风格层（光影、四通道曲线、HSL、三原色与局部蒙版图层），并按所选策略自动校准每张照片的曝光。</div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="p-2.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 cursor-pointer flex items-center gap-2"><input type="radio" name="batchScope" value="group" checked class="accent-[#38BDF8]" /><div><div class="font-medium text-[#ECECEF]">当前整组</div><div class="text-[10px] text-[#A0A0AA]">自动跳过 X 废片</div></div></label>
+          <label class="p-2.5 rounded-lg border border-[#2E2E34] bg-[#141416] cursor-pointer flex items-center gap-2"><input type="radio" name="batchScope" value="all" class="accent-[#38BDF8]" /><div><div class="font-medium text-[#ECECEF]">全部未剔除照片</div><div class="text-[10px] text-[#A0A0AA]">跨场景统一基调</div></div></label>
+        </div>
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-medium text-[#A0A0AA]">光线自适应策略</label>
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-[#2E2E34] bg-[#141416] cursor-pointer"><input type="radio" name="adaptiveMode" value="strict" class="mt-0.5 accent-[#38BDF8]" /><div><div class="font-medium text-[#ECECEF]">严格同参</div><div class="text-[10px] text-[#6E6E78]">原样复制全部参数，适合同光线连拍</div></div></label>
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 cursor-pointer"><input type="radio" name="adaptiveMode" value="smart" checked class="mt-0.5 accent-[#38BDF8]" /><div><div class="font-medium text-[#ECECEF]">智能微调 ±0.7 EV（推荐）</div><div class="text-[10px] text-[#A0A0AA]">保护高光不削波、温和对齐明暗，保留日落原色温</div></div></label>
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-[#2E2E34] bg-[#141416] cursor-pointer"><input type="radio" name="adaptiveMode" value="normalize" class="mt-0.5 accent-[#38BDF8]" /><div><div class="font-medium text-[#ECECEF]">强力对齐 ±1.5 EV</div><div class="text-[10px] text-[#6E6E78]">大幅度拉平曝光与白平衡差异</div></div></label>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-[#A0A0AA]"><input type="checkbox" id="sync-geometry" class="accent-[#38BDF8]" /><span>同时同步「裁剪与地平线拉直」（默认关闭）</span></label>
+      </div>
+      <div class="px-4 py-3 border-t border-[#2E2E34] bg-[#232327] flex justify-end gap-2">
+        <button onclick="closeModals()" class="px-3 py-1.5 rounded border border-[#3F3F47] text-[#A0A0AA]">取消</button>
+        <button onclick="executeBatchSync()" class="px-4 py-1.5 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] font-medium">立即同步（本地零 Token）</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-timelapse" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+    <div class="w-full max-w-xl rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between"><span class="font-semibold text-[13px]">延时摄影合成工作室（Timelapse · FFmpeg）</span><button onclick="closeModals()" class="text-[#6E6E78] hover:text-[#ECECEF]">✕</button></div>
+      <div class="p-4 space-y-4">
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="setTlMode('graded')" id="tl-mode-graded" class="p-2.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 text-left"><div class="font-semibold text-[#ECECEF]">修完再合成（关键帧插值）</div><div class="text-[10px] text-[#A0A0AA] mt-0.5">应用调色 + 圣杯延时过渡 + 去闪烁</div></button>
+          <button onclick="setTlMode('direct')" id="tl-mode-direct" class="p-2.5 rounded-lg border border-[#2E2E34] bg-[#141416] text-left"><div class="font-semibold text-[#ECECEF]">直接合成原图序列</div><div class="text-[10px] text-[#6E6E78] mt-0.5">跳过调色，快速原图直出视频</div></button>
+        </div>
+        <div id="tl-keyframe-panel" class="p-3 rounded-lg bg-[#141416] border border-[#2E2E34] space-y-2.5">
+          <div class="flex items-center justify-between text-[11px]"><span class="font-medium text-[#ECECEF]">关键帧调色插值 & 亮度去闪烁预览</span><span class="mono text-[#A0A0AA]">已自动跳过 <span id="tl-skip-count" class="text-[#EF4444]">0</span> 张 X 废片</span></div>
+          <svg viewBox="0 0 500 72" class="w-full h-16">
+            <polyline fill="none" stroke="#6E6E78" stroke-width="1" stroke-dasharray="2 2" points="10,48 40,42 70,52 100,44 130,38 160,46 190,34 220,39 250,30 280,36 310,27 340,33 370,22 400,29 430,24 460,30 490,22"/>
+            <path d="M10,46 C120,42 220,33 320,28 C400,24 440,25 490,23" fill="none" stroke="#38BDF8" stroke-width="2"/>
+            <circle cx="10" cy="46" r="5" fill="#F59E0B" stroke="#141416" stroke-width="1.5"/>
+            <circle cx="250" cy="31" r="5" fill="#F59E0B" stroke="#141416" stroke-width="1.5"/>
+            <circle cx="490" cy="23" r="5" fill="#F59E0B" stroke="#141416" stroke-width="1.5"/>
+            <text x="10" y="67" fill="#A0A0AA" font-size="10">关键帧 1 · 晴天</text>
+            <text x="215" y="67" fill="#A0A0AA" font-size="10">关键帧 2 · 日落</text>
+            <text x="415" y="67" fill="#A0A0AA" font-size="10">关键帧 3 · 蓝调</text>
+          </svg>
+          <div class="flex items-center justify-between gap-4 pt-1 border-t border-[#232327]">
+            <label class="flex items-center gap-2 text-xs text-[#ECECEF]"><input type="checkbox" checked class="accent-[#38BDF8]" /><span>启用滑动平均去闪烁（Deflicker）</span></label>
+            <div class="flex items-center gap-2 w-40"><span class="text-[10px] text-[#A0A0AA] shrink-0">平滑度</span><input type="range" min="10" max="100" value="75" class="lr-slider" /></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-xs">
+          <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">分辨率</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>4K (3840×2160)</option><option>1080p</option></select></div>
+          <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">帧率</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>30 fps</option><option>24 fps</option><option>60 fps</option></select></div>
+          <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">画幅</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>16:9 横屏</option><option>9:16 竖屏</option></select></div>
+          <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">编码</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>H.265 (MP4)</option><option>H.264</option><option>ProRes 422</option></select></div>
+        </div>
+        <div id="tl-progress-wrap" class="hidden space-y-1.5">
+          <div class="flex justify-between text-[11px]"><span class="text-[#38BDF8]">GPU 渲染帧流 → FFmpeg 管道编码中...</span><span class="mono" id="tl-pct">0%</span></div>
+          <div class="h-1.5 rounded-full bg-[#141416] overflow-hidden"><div id="tl-bar" class="h-full bg-[#38BDF8] transition-all duration-150" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="px-4 py-3 border-t border-[#2E2E34] bg-[#232327] flex justify-end gap-2">
+        <button onclick="closeModals()" class="px-3 py-1.5 rounded border border-[#3F3F47] text-[#A0A0AA]">取消</button>
+        <button onclick="runTimelapseExport()" class="px-4 py-1.5 rounded bg-[#F59E0B] hover:bg-[#D97706] text-[#09090B] font-medium">开始合成 4K 延时视频</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-export" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between"><span class="font-semibold text-[13px]">导出原画质成片 & 跨端预设</span><button onclick="closeModals()" class="text-[#6E6E78] hover:text-[#ECECEF]">✕</button></div>
+      <div class="grid grid-cols-1 md:grid-cols-12">
+        <div class="md:col-span-6 p-4 space-y-3 border-r border-[#2E2E34]">
+          <div class="grid grid-cols-2 gap-2">
+            <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">输出格式</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>JPEG (95% 高画质)</option><option>PNG (无损)</option><option>16-bit TIFF</option></select></div>
+            <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">色彩空间</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>sRGB ICC (跨设备防色偏)</option><option>Display P3 (Mac/iOS)</option></select></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">尺寸</label><select class="w-full px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#ECECEF]"><option>原图全分辨率 (33MP)</option><option>长边 3840px</option><option>长边 2048px</option></select></div>
+            <div class="space-y-1"><label class="text-[10px] text-[#A0A0AA]">输出目录</label><div class="px-2 py-1.5 rounded bg-[#141416] border border-[#2E2E34] text-[#A0A0AA] mono text-[11px] truncate">./Iris_Export/</div></div>
+          </div>
+          <div class="space-y-2 pt-1">
+            <label class="flex items-center gap-2 text-xs text-[#ECECEF] cursor-pointer"><input type="checkbox" id="chk-watermark" checked onchange="toggleWatermarkPreview()" class="accent-[#38BDF8]" /><span>启用极简 EXIF 参数白边水印</span></label>
+            <label class="flex items-center gap-2 text-xs text-[#A0A0AA] cursor-pointer"><input type="checkbox" checked class="accent-[#38BDF8]" /><span>保留相机/镜头 EXIF，同时移除 GPS 定位</span></label>
+          </div>
+          <div class="pt-2 border-t border-[#2E2E34] space-y-1.5">
+            <div class="text-[10px] text-[#A0A0AA]">导出当前配方预设（桌面 ↔ iOS / Lr 互通）</div>
+            <div class="flex gap-1.5">
+              <button onclick="exportPreset('.iris.json')" class="flex-1 py-1 rounded bg-[#232327] hover:bg-[#2E2E34] border border-[#3F3F47] text-[11px] text-[#38BDF8]">.iris.json</button>
+              <button onclick="exportPreset('.cube')" class="flex-1 py-1 rounded bg-[#232327] hover:bg-[#2E2E34] border border-[#3F3F47] text-[11px]">.cube LUT</button>
+              <button onclick="exportPreset('.xmp')" class="flex-1 py-1 rounded bg-[#232327] hover:bg-[#2E2E34] border border-[#3F3F47] text-[11px]">Lr .xmp</button>
+            </div>
+          </div>
+        </div>
+        <div class="md:col-span-6 p-4 flex flex-col items-center justify-center bg-[#141416]">
+          <div class="text-[10px] text-[#6E6E78] mb-2">导出成片预览</div>
+          <div id="wm-frame" class="w-full max-w-[280px] bg-white p-2.5 pb-2 rounded-[2px] shadow-2xl transition-all">
+            <div class="aspect-[3/2] overflow-hidden bg-[#141416]"><img id="wm-img" src="./assets/sample_snow_lake.jpg" class="w-full h-full object-cover" alt="Export" /></div>
+            <div id="wm-caption" class="pt-2 flex items-center justify-between text-[#18181B]">
+              <div><div class="text-[10px] font-bold tracking-wider" id="wm-camera">SONY ILCE-7M4</div><div class="text-[8px] text-[#71717A]" id="wm-lens">FE 35mm F1.4 GM</div></div>
+              <div class="mono text-[9px] text-[#3F3F46] text-right" id="wm-settings">35mm · f/8 · 1/250s · ISO100</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="px-4 py-3 border-t border-[#2E2E34] bg-[#232327] flex items-center justify-between">
+        <span class="text-[11px] text-[#A0A0AA]">自动跳过 X 废片 · 多线程后台导出</span>
+        <div class="flex gap-2">
+          <button onclick="closeModals()" class="px-3 py-1.5 rounded border border-[#3F3F47] text-[#A0A0AA]">取消</button>
+          <button onclick="executeExport()" class="px-4 py-1.5 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] font-medium">开始导出本组</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-api" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between"><span class="font-semibold text-[13px]">云端模型 API 设置（BYOK）</span><button onclick="closeModals()" class="text-[#6E6E78] hover:text-[#ECECEF]">✕</button></div>
+      <div class="p-4 space-y-3.5">
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="setProvider('openai')" id="prov-openai" class="py-1.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 font-medium text-[#ECECEF]">OpenAI (兼容协议)</button>
+          <button onclick="setProvider('gemini')" id="prov-gemini" class="py-1.5 rounded-lg border border-[#2E2E34] bg-[#141416] text-[#A0A0AA]">Google Gemini</button>
+        </div>
+        <div class="space-y-1"><label class="text-[11px] text-[#A0A0AA]">API Base URL</label><input id="api-baseurl" type="text" value="https://api.openai.com/v1" class="w-full px-2.5 py-1.5 rounded bg-[#141416] border border-[#2E2E34] mono text-[11px] text-[#ECECEF] outline-none focus:border-[#38BDF8]" /></div>
+        <div class="space-y-1"><label class="text-[11px] text-[#A0A0AA]">API Key（仅存于本机系统钥匙串）</label><input id="api-key" type="password" value="sk-proj-••••••••••••••••••••••••" class="w-full px-2.5 py-1.5 rounded bg-[#141416] border border-[#2E2E34] mono text-[11px] text-[#ECECEF] outline-none focus:border-[#38BDF8]" /></div>
+        <div class="flex items-center justify-between gap-2">
+          <button onclick="fetchModels()" class="px-3 py-1.5 rounded bg-[#2A2A30] hover:bg-[#34343C] border border-[#3F3F47] text-[11px] text-[#ECECEF] font-medium">测试连接 & 动态拉取模型列表</button>
+          <span id="fetch-status" class="text-[11px] text-[#22C55E]">● 已连接 (GET /models)</span>
+        </div>
+        <div class="space-y-1"><label class="text-[11px] text-[#A0A0AA]">当前选用模型（视觉多模态置顶）</label><select id="model-select" class="w-full px-2.5 py-1.5 rounded bg-[#141416] border border-[#2E2E34] mono text-[11px] text-[#ECECEF]"><option value="gpt-4o">gpt-4o  [Vision · 推荐]</option><option value="gpt-4.1">gpt-4.1  [Vision]</option><option value="gpt-4o-mini">gpt-4o-mini  [Vision · 极速]</option></select></div>
+      </div>
+      <div class="px-4 py-3 border-t border-[#2E2E34] bg-[#232327] flex justify-end gap-2">
+        <button onclick="closeModals()" class="px-3 py-1.5 rounded border border-[#3F3F47] text-[#A0A0AA]">取消</button>
+        <button onclick="saveApiSettings()" class="px-4 py-1.5 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] font-medium">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-shortcuts" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between"><span class="font-semibold text-[13px]">Lightroom 肌肉记忆快捷键</span><button onclick="closeModals()" class="text-[#6E6E78] hover:text-[#ECECEF]">✕</button></div>
+      <div class="p-4 space-y-2 text-xs">
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">上一张 / 下一张</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">← / →</span></div>
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">按住对比原片 (Before)</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">Space</span></div>
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">任意页面呼出快捷 AI 指令条</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">Cmd/Ctrl + K</span></div>
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">网格 / 精修 / 分屏 / 并排 / 代表图</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">G / E / \ / Y / C</span></div>
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">保留 / 剔除 / 星标</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">P / X / 1–5</span></div>
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">显示/隐藏蒙版红色热区</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">O</span></div>
+        <div class="flex justify-between"><span class="text-[#A0A0AA]">隐藏/显示面板（纯净全屏）</span><span class="mono px-1.5 py-0.5 rounded bg-[#141416] border border-[#2E2E34]">Tab</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== DATA MODEL ====================
+    const HSL_CHANNELS = [
+      { id: 'red', name: '红色 (Red)', short: '红', color: '#EF4444' },
+      { id: 'orange', name: '橙色 (Orange)', short: '橙', color: '#F97316' },
+      { id: 'yellow', name: '黄色 (Yellow)', short: '黄', color: '#EAB308' },
+      { id: 'green', name: '绿色 (Green)', short: '绿', color: '#22C55E' },
+      { id: 'aqua', name: '青色 (Aqua)', short: '青', color: '#06B6D4' },
+      { id: 'blue', name: '蓝色 (Blue)', short: '蓝', color: '#3B82F6' },
+      { id: 'purple', name: '紫色 (Purple)', short: '紫', color: '#A855F7' },
+      { id: 'magenta', name: '品红 (Magenta)', short: '品', color: '#EC4899' }
+    ];
+
+    const PARAM_INFO = {
+      exposure:      { label: '曝光度', tab: 'edit', sub: 'light', scale: 100, fmt: v => (v>=0?'+':'')+v.toFixed(2)+'EV' },
+      contrast:      { label: '对比度', tab: 'edit', sub: 'light', scale: 1,   fmt: v => (v>0?'+':'')+v },
+      highlights:    { label: '高光', tab: 'edit', sub: 'light', scale: 1,     fmt: v => (v>0?'+':'')+v },
+      shadows:       { label: '阴影', tab: 'edit', sub: 'light', scale: 1,     fmt: v => (v>0?'+':'')+v },
+      dehaze:        { label: '全局去灰', tab: 'edit', sub: 'light', scale: 1, fmt: v => '+'+v },
+      vignette:      { label: '暗角', tab: 'edit', sub: 'light', scale: 1,     fmt: v => ''+v },
+      temp:          { label: '色温', tab: 'edit', sub: 'color', scale: 1,     fmt: v => (5500+v*45)+'K' },
+      tint:          { label: '色调', tab: 'edit', sub: 'color', scale: 1,     fmt: v => (v>0?'+':'')+v },
+      vibrance:      { label: '自然饱和', tab: 'edit', sub: 'color', scale: 1, fmt: v => (v>0?'+':'')+v },
+      calShadowTint: { label: '阴影色调', tab: 'edit', sub: 'cal', scale: 1,   fmt: v => (v>0?'+':'')+v },
+      calRedH:       { label: '红原色色相', tab: 'edit', sub: 'cal', scale: 1, fmt: v => (v>0?'+':'')+v },
+      calRedS:       { label: '红原色饱和', tab: 'edit', sub: 'cal', scale: 1, fmt: v => (v>0?'+':'')+v },
+      calGreenH:     { label: '绿原色色相', tab: 'edit', sub: 'cal', scale: 1, fmt: v => (v>0?'+':'')+v },
+      calGreenS:     { label: '绿原色饱和', tab: 'edit', sub: 'cal', scale: 1, fmt: v => (v>0?'+':'')+v },
+      calBlueH:      { label: '蓝原色色相', tab: 'edit', sub: 'cal', scale: 1, fmt: v => (v>0?'+':'')+v },
+      calBlueS:      { label: '蓝原色饱和', tab: 'edit', sub: 'cal', scale: 1, fmt: v => (v>0?'+':'')+v }
+    };
+
+    const defaultCurves = () => ({ rgb: [0,0.25,0.5,0.75,1], r: [0,0.25,0.5,0.75,1], g: [0,0.25,0.5,0.75,1], b: [0,0.25,0.5,0.75,1] });
+    const defaultHsl = () => Object.fromEntries(HSL_CHANNELS.map(c => [c.id, { h: 0, s: 0, l: 0 }]));
+    const defaultRecipe = () => ({
+      exposure: 0, contrast: 0, highlights: 0, shadows: 0, dehaze: 0, vignette: 0,
+      temp: 0, tint: 0, vibrance: 0, rotate: 0,
+      calShadowTint: 0, calRedH: 0, calRedS: 0, calGreenH: 0, calGreenS: 0, calBlueH: 0, calBlueS: 0,
+      suppressedColors: [],
+      masks: [], // Universal multi-layer masks!
+      curves: defaultCurves(),
+      hsl: defaultHsl()
+    });
+    const cloneRecipe = r => ({
+      ...r,
+      suppressedColors: [...r.suppressedColors],
+      masks: r.masks.map(m => ({ ...m })),
+      curves: { rgb: [...r.curves.rgb], r: [...r.curves.r], g: [...r.curves.g], b: [...r.curves.b] },
+      hsl: Object.fromEntries(Object.entries(r.hsl).map(([k, v]) => [k, { ...v }]))
+    });
+
+    const groups = [
+      { id: 'all', name: '全部照片', simCount: 284, isTimelapse: false },
+      { id: 'snow', name: '组 1 · 雪山晴天', simCount: 86, isTimelapse: false },
+      { id: 'forest', name: '组 2 · 晨雾松林', simCount: 64, isTimelapse: false },
+      { id: 'sunset', name: '组 3 · 湖畔日落延时', simCount: 134, isTimelapse: true }
+    ];
+
+    const photos = [
+      { id: 1, group: 'snow', name: 'DSC04812.ARW', src: './assets/sample_snow_lake.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 35mm F1.4 GM', settings: '35mm · f/8 · 1/250s · ISO 100', flag: 'pick', stars: 4, baseEv: 0, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 2, group: 'snow', name: 'DSC04819.ARW', src: './assets/sample_snow_lake.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 35mm F1.4 GM', settings: '35mm · f/8 · 1/320s · ISO 100', flag: 'none', stars: 3, baseEv: -0.15, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 3, group: 'snow', name: 'IMG_9024.HEIC', src: './assets/sample_snow_lake.jpg', camera: 'iPhone 16 Pro', lens: 'Main 24mm f/1.78', settings: '24mm · f/1.8 · 1/1200s · ISO 64', flag: 'reject', stars: 0, baseEv: 0.25, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 4, group: 'forest', name: 'DSC04901.ARW', src: './assets/sample_pine_forest.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 70-200mm F2.8 GM II', settings: '85mm · f/4 · 1/160s · ISO 400', flag: 'pick', stars: 5, baseEv: -0.35, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 5, group: 'forest', name: 'DSC04914.ARW', src: './assets/sample_pine_forest.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 35mm F1.4 GM', settings: '35mm · f/5.6 · 1/125s · ISO 320', flag: 'none', stars: 3, baseEv: -0.2, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 6, group: 'sunset', name: 'TL_0001.ARW', src: './assets/sample_lake_sunset.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 24-70mm F2.8 GM II', settings: '24mm · f/8 · 1/60s · ISO 100', flag: 'pick', stars: 5, isKeyframe: true, baseEv: 0.1, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 7, group: 'sunset', name: 'TL_0068.ARW', src: './assets/sample_lake_sunset.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 24-70mm F2.8 GM II', settings: '24mm · f/8 · 1/30s · ISO 160', flag: 'pick', stars: 4, isKeyframe: true, baseEv: -0.1, recipe: defaultRecipe(), aiHistory: [] },
+      { id: 8, group: 'sunset', name: 'TL_0134.ARW', src: './assets/sample_lake_sunset.jpg', camera: 'SONY ILCE-7M4', lens: 'FE 24-70mm F2.8 GM II', settings: '24mm · f/8 · 1/15s · ISO 400', flag: 'none', stars: 4, isKeyframe: true, baseEv: -0.3, recipe: defaultRecipe(), aiHistory: [] }
+    ];
+
+    const savedPresets = [
+      { name: '冷白雪山 + 远山去灰蒙版', tag: '含通用蒙版图层', recipe: { ...defaultRecipe(), highlights: -36, shadows: 24, temp: -6, suppressedColors: ['yellow','purple','magenta'], curves: { rgb:[0,0.21,0.51,0.80,1], r:[0,0.25,0.5,0.75,1], g:[0,0.25,0.5,0.75,1], b:[0.02,0.26,0.51,0.75,1] }, masks: [{ id:'m1', name:'远山去灰', shape:'radial', enabled:true, invert:false, x:50, y:34, rx:34, ry:20, feather:55, dehaze:52, exposure:-0.15, contrast:10, saturation:6 }] } },
+      { name: '三原色青橙电影', tag: 'Calibration', recipe: { ...defaultRecipe(), contrast: 14, highlights: -28, shadows: 32, temp: 14, calRedH: 14, calRedS: 12, calBlueH: -28, calBlueS: 24, vignette: 18, curves: { rgb:[0.05,0.24,0.50,0.78,0.97], r:[0,0.25,0.5,0.75,1], g:[0,0.25,0.5,0.75,1], b:[0,0.25,0.5,0.75,1] } } }
+    ];
+
+    let activeGroup = 'snow', activePhotoId = 1, activeFilter = 'all';
+    let viewMode = 'single', rightTab = 'ai', editSub = 'light';
+    let activeCurveChannel = 'rgb', activeHslChannel = 'blue';
+    let selectedMaskId = null, showMaskHeatmap = false, showMaskHandle = true;
+    let isPeeking = false, peekRecipeOverride = null, sideCompareBase = 'raw';
+    let refAttached = false, lastPromptText = '', provider = 'openai', maskSeq = 1;
+
+    const getPhoto = () => photos.find(p => p.id === activePhotoId) || photos[0];
+    const getVisiblePhotos = () => photos.filter(p => (activeGroup === 'all' || p.group === activeGroup) && (activeFilter !== 'pick' || p.flag === 'pick') && (activeFilter !== 'hideX' || p.flag !== 'reject'));
+
+    // ==================== RIGHT TAB & SUB-TAB NAVIGATION ====================
+    function setRightTab(tab) {
+      rightTab = tab;
+      ['ai', 'edit', 'mask', 'crop'].forEach(t => {
+        document.getElementById('panel-rt-' + t).classList.toggle('hidden', t !== tab);
+        document.getElementById('rt-' + t).className = t === tab
+          ? 'py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition bg-[#2A2A32] text-[#38BDF8] relative'
+          : 'py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition text-[#A0A0AA] hover:text-[#ECECEF] relative';
+      });
+      if (tab === 'edit' && editSub === 'curve') drawCurveCanvas();
+      applyVisuals();
+    }
+
+    function setEditSub(sub) {
+      editSub = sub;
+      ['light', 'curve', 'color', 'cal'].forEach(s => {
+        document.getElementById('sub-' + s).classList.toggle('hidden', s !== sub);
+        document.getElementById('es-' + s).className = s === sub
+          ? 'py-1 rounded border border-[#38BDF8] bg-[#38BDF8]/12 text-[#ECECEF] font-medium transition relative'
+          : 'py-1 rounded border border-[#2E2E34] bg-[#141416] text-[#A0A0AA] hover:text-[#ECECEF] transition relative';
+      });
+      if (sub === 'curve') drawCurveCanvas();
+    }
+
+    function jumpToControl(tab, sub) {
+      setRightTab(tab);
+      if (tab === 'edit' && sub) setEditSub(sub);
+    }
+
+    function toggleQuickAIBar(force) {
+      const bar = document.getElementById('quick-ai-bar');
+      const willShow = typeof force === 'boolean' ? force : bar.classList.contains('hidden');
+      bar.classList.toggle('hidden', !willShow);
+      if (willShow) setTimeout(() => document.getElementById('quick-ai-input').focus(), 20);
+    }
+    function runQuickAIBar() {
+      const inp = document.getElementById('quick-ai-input');
+      const val = inp.value.trim();
+      if (!val) return;
+      document.getElementById('ai-input').value = val;
+      inp.value = '';
+      toggleQuickAIBar(false);
+      runAIPrompt();
+    }
+
+    // ==================== SVG LUT + 3x3 COLOR MATRIX ENGINE ====================
+    function sampleCurveLUT(rgbPts, chPts, blackAnchor) {
+      const evalPts = (pts, t) => {
+        const seg = Math.min(3, Math.floor(t * 4)), lt = t * 4 - seg;
+        const p0 = pts[Math.max(0, seg-1)], p1 = pts[seg], p2 = pts[Math.min(4, seg+1)], p3 = pts[Math.min(4, seg+2)];
+        return Math.max(0, Math.min(1, 0.5*((2*p1)+(-p0+p2)*lt+(2*p0-5*p1+4*p2-p3)*lt*lt+(-p0+3*p1-3*p2+p3)*lt*lt*lt)));
+      };
+      const out = [];
+      for (let i = 0; i <= 16; i++) {
+        const x = Math.max(0, (i/16 - blackAnchor) / (1 - blackAnchor));
+        out.push(evalPts(chPts, evalPts(rgbPts, x)).toFixed(4));
+      }
+      return out.join(' ');
+    }
+
+    function updateSVGColorEngine(r) {
+      const blackAnchor = (r.dehaze / 100) * 0.085;
+      document.getElementById('lut-r').setAttribute('tableValues', sampleCurveLUT(r.curves.rgb, r.curves.r, blackAnchor));
+      document.getElementById('lut-g').setAttribute('tableValues', sampleCurveLUT(r.curves.rgb, r.curves.g, blackAnchor));
+      document.getElementById('lut-b').setAttribute('tableValues', sampleCurveLUT(r.curves.rgb, r.curves.b, blackAnchor));
+
+      let rr=1, rg=0, rb=0, ro=0, gr=0, gg=1, gb=0, go=0, br=0, bg=0, bb=1, bo=0;
+      const rH=r.calRedH/100, rS=r.calRedS/100, gH=r.calGreenH/100, gS=r.calGreenS/100, bH=r.calBlueH/100, bS=r.calBlueS/100;
+      rr += rS*0.25; gr += rH*0.24; br -= rH*0.14;
+      gg += gS*0.25; bg += gH*0.26; rg -= gH*0.22;
+      bb += bS*0.28; gb -= bH*0.26; rb += bH*0.22;
+      go -= (r.calShadowTint/100)*0.06; ro += (r.calShadowTint/100)*0.03; bo += (r.calShadowTint/100)*0.03;
+
+      const sup = r.suppressedColors || [];
+      if (sup.includes('yellow'))  { rr -= 0.05; gg -= 0.04; bb += 0.06; }
+      if (sup.includes('purple'))  { rr -= 0.04; gg += 0.04; bb -= 0.04; }
+      if (sup.includes('magenta')) { rr -= 0.05; gg += 0.06; bb -= 0.04; }
+      if (sup.includes('green'))   { gg -= 0.07; rg += 0.04; bg += 0.04; }
+      if (sup.includes('aqua'))    { gg -= 0.04; bb -= 0.03; rr += 0.04; }
+
+      const hB = r.hsl.blue, hG = r.hsl.green, hO = r.hsl.orange;
+      bb += (hB.s/100)*0.18 + (hB.l/100)*0.12; gb -= (hB.h/100)*0.16;
+      gg += (hG.s/100)*0.18 + (hG.l/100)*0.10; bg += (hG.h/100)*0.16;
+      rr += (hO.s/100)*0.14 + (hO.l/100)*0.08;
+
+      document.getElementById('iris-color-matrix').setAttribute('values',
+        [rr,rg,rb,0,ro, gr,gg,gb,0,go, br,bg,bb,0,bo, 0,0,0,1,0].map(v=>v.toFixed(4)).join(' '));
+    }
+
+    function buildCSSFilter(r, extraEv = 0, useSvg = true) {
+      const ev = r.exposure + extraEv;
+      const bright = Math.max(0.35, Math.min(2.0, 1 + ev*0.28 + r.shadows*0.0018 + r.highlights*0.001));
+      const cont = Math.max(0.5, Math.min(1.85, 1 + r.contrast*0.0055 + r.dehaze*0.0055 - r.highlights*0.0012));
+      const sat = Math.max(0.15, Math.min(2.0, 1 + r.vibrance*0.006 + r.dehaze*0.0025));
+      const sepia = r.temp > 0 ? Math.min(0.42, r.temp*0.0068) : 0;
+      const hue = (r.temp < 0 ? r.temp*0.32 : 0) + r.tint*0.28;
+      const base = `brightness(${bright.toFixed(3)}) contrast(${cont.toFixed(3)}) saturate(${sat.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg)`;
+      return useSvg ? `url(#iris-color-engine) ${base}` : base;
+    }
+
+    // ==================== UNIVERSAL MULTI-LAYER MASK RENDERER ====================
+    function maskExpression(m) {
+      const inner = Math.max(8, 100 - m.feather);
+      if (m.shape === 'radial') {
+        return m.invert
+          ? `radial-gradient(ellipse ${m.rx}% ${m.ry}% at ${m.x}% ${m.y}%, rgba(0,0,0,0) ${inner}%, rgba(0,0,0,1) 100%)`
+          : `radial-gradient(ellipse ${m.rx}% ${m.ry}% at ${m.x}% ${m.y}%, rgba(0,0,0,1) ${inner}%, rgba(0,0,0,0) 100%)`;
+      }
+      const stopA = Math.max(10, m.y - 10), stopB = Math.min(95, m.y + m.feather * 0.55);
+      return m.invert
+        ? `linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0) ${stopA}%, rgba(0,0,0,1) ${stopB}%)`
+        : `linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) ${stopA}%, rgba(0,0,0,0) ${stopB}%)`;
+    }
+
+    function maskLayerHTML(m) {
+      const expr = maskExpression(m);
+      const cont = Math.max(0.4, 1 + (m.dehaze/100)*0.58 + (m.contrast/100)*0.5);
+      const sat  = Math.max(0.1, 1 + (m.dehaze/100)*0.32 + (m.saturation/100)*0.65);
+      const bri  = Math.max(0.35, 1 - (m.dehaze/100)*0.13 + m.exposure*0.32);
+      const bf = `contrast(${cont.toFixed(3)}) saturate(${sat.toFixed(3)}) brightness(${bri.toFixed(3)})`;
+      return `<div class="absolute inset-0" style="backdrop-filter:${bf}; -webkit-backdrop-filter:${bf}; mask-image:${expr}; -webkit-mask-image:${expr};"></div>`;
+    }
+
+    function renderUniversalMasksOnCanvas(r, hideAll) {
+      const fxBox = document.getElementById('mask-layers-fx');
+      const hmBox = document.getElementById('mask-layers-hm');
+      const handle = document.getElementById('active-mask-handle');
+
+      if (hideAll) { fxBox.innerHTML = ''; hmBox.innerHTML = ''; handle.classList.add('hidden'); return; }
+
+      const activeLayers = r.masks.filter(m => m.enabled);
+      fxBox.innerHTML = activeLayers.map(maskLayerHTML).join('');
+
+      const sel = r.masks.find(m => m.id === selectedMaskId) || r.masks[0] || null;
+      if (sel && sel.enabled && showMaskHeatmap) {
+        const expr = maskExpression(sel);
+        hmBox.innerHTML = `<div class="absolute inset-0" style="background:rgba(239,68,68,0.38); mask-image:${expr}; -webkit-mask-image:${expr};"></div>`;
+      } else {
+        hmBox.innerHTML = '';
+      }
+
+      const showHandle = sel && sel.enabled && showMaskHandle && sel.shape === 'radial' && rightTab === 'mask' && viewMode === 'single';
+      handle.classList.toggle('hidden', !showHandle);
+      if (showHandle) {
+        handle.style.left = (sel.x - sel.rx) + '%';
+        handle.style.top = (sel.y - sel.ry) + '%';
+        handle.style.width = (sel.rx * 2) + '%';
+        handle.style.height = (sel.ry * 2) + '%';
+        document.getElementById('active-mask-tag').textContent = `${sel.name} · 拖动调整`;
+      }
+    }
+
+    function addMaskLayer(shape, presetCfg = null) {
+      const p = getPhoto();
+      const id = 'msk_' + (maskSeq++);
+      const idx = p.recipe.masks.length + 1;
+      const layer = {
+        id,
+        name: presetCfg?.name || (shape === 'radial' ? `蒙版 ${idx} · 椭圆区域` : `蒙版 ${idx} · 线性渐变`),
+        shape, enabled: true, invert: false,
+        x: presetCfg?.x ?? 50, y: presetCfg?.y ?? (shape === 'radial' ? 35 : 42),
+        rx: presetCfg?.rx ?? 30, ry: presetCfg?.ry ?? 20, feather: presetCfg?.feather ?? 55,
+        dehaze: presetCfg?.dehaze ?? 0, exposure: presetCfg?.exposure ?? 0,
+        contrast: presetCfg?.contrast ?? 0, saturation: presetCfg?.saturation ?? 0
+      };
+      p.recipe.masks.unshift(layer);
+      selectedMaskId = id;
+      setRightTab('mask');
+      applyVisuals(); renderFilmstrip();
+      showToast(`已新建「${layer.name}」，可自由调节去灰/曝光/对比/饱和`);
+    }
+
+    function selectMaskLayer(id) { selectedMaskId = id; applyVisuals(); }
+    function toggleMaskLayerEnabled(id, e) { e.stopPropagation(); const m = getPhoto().recipe.masks.find(x=>x.id===id); if(m){ m.enabled = !m.enabled; applyVisuals(); renderFilmstrip(); } }
+    function deleteMaskLayer(id, e) {
+      e.stopPropagation();
+      const p = getPhoto();
+      p.recipe.masks = p.recipe.masks.filter(x => x.id !== id);
+      if (selectedMaskId === id) selectedMaskId = p.recipe.masks[0]?.id || null;
+      applyVisuals(); renderFilmstrip();
+    }
+    function onMaskProp(prop, val) {
+      const m = getPhoto().recipe.masks.find(x => x.id === selectedMaskId);
+      if (!m) return;
+      m[prop] = val;
+      applyVisuals(); renderFilmstrip();
+    }
+    function toggleSelectedMaskInvert() {
+      const m = getPhoto().recipe.masks.find(x => x.id === selectedMaskId);
+      if (!m) return;
+      m.invert = !m.invert;
+      applyVisuals();
+      showToast(m.invert ? '已反选蒙版（作用于选区外部）' : '已恢复选区内部');
+    }
+    function resetSelectedMask() {
+      const m = getPhoto().recipe.masks.find(x => x.id === selectedMaskId);
+      if (!m) return;
+      m.dehaze = 0; m.exposure = 0; m.contrast = 0; m.saturation = 0;
+      applyVisuals(); renderFilmstrip();
+    }
+    function toggleMaskHeatmap(on) { showMaskHeatmap = on; applyVisuals(); }
+    function toggleMaskHandle(on) { showMaskHandle = on; applyVisuals(); }
+
+    function renderMaskPanel(r) {
+      const listEl = document.getElementById('mask-layers-list');
+      const editorBox = document.getElementById('mask-editor-box');
+      const emptyHint = document.getElementById('mask-empty-hint');
+      document.getElementById('chk-mask-hm').checked = showMaskHeatmap;
+      document.getElementById('chk-mask-hd').checked = showMaskHandle;
+
+      if (!r.masks.length) {
+        listEl.innerHTML = '';
+        editorBox.classList.add('hidden');
+        emptyHint.classList.remove('hidden');
+        return;
+      }
+      if (!r.masks.some(m => m.id === selectedMaskId)) selectedMaskId = r.masks[0].id;
+      emptyHint.classList.add('hidden');
+      editorBox.classList.remove('hidden');
+
+      listEl.innerHTML = r.masks.map(m => {
+        const sel = m.id === selectedMaskId;
+        const summary = [m.dehaze?`去灰+${m.dehaze}`:'', m.exposure?`曝光${m.exposure>0?'+':''}${m.exposure.toFixed(1)}`:'', m.contrast?`对比${m.contrast>0?'+':''}${m.contrast}`:''].filter(Boolean).join(' · ') || '未调参数';
+        return `
+          <div onclick="selectMaskLayer('${m.id}')" class="px-2.5 py-2 rounded-lg border cursor-pointer flex items-center justify-between gap-2 transition ${sel ? 'border-[#38BDF8] bg-[#38BDF8]/10' : 'border-[#2E2E34] bg-[#141416] hover:border-[#484852]'}">
+            <div class="min-w-0">
+              <div class="text-[11px] font-medium ${m.enabled ? 'text-[#ECECEF]' : 'text-[#6E6E78] line-through'} truncate">${m.name} ${m.invert ? '(反选)' : ''}</div>
+              <div class="text-[10px] mono text-[#6E6E78] truncate">${summary}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="toggleMaskLayerEnabled('${m.id}', event)" class="px-1.5 py-0.5 rounded text-[10px] border border-[#2E2E34] ${m.enabled ? 'text-[#22C55E]' : 'text-[#6E6E78]'}">${m.enabled ? '开' : '关'}</button>
+              <button onclick="deleteMaskLayer('${m.id}', event)" class="px-1 py-0.5 text-[10px] text-[#6E6E78] hover:text-[#EF4444]">✕</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      const cur = r.masks.find(m => m.id === selectedMaskId);
+      if (cur) {
+        document.getElementById('mask-editor-title').textContent = `通用调整 · ${cur.name}`;
+        document.getElementById('btn-mask-invert').className = cur.invert ? 'px-1.5 py-0.5 rounded border border-[#38BDF8] bg-[#38BDF8]/15 text-[#38BDF8]' : 'px-1.5 py-0.5 rounded border border-[#2E2E34] text-[#A0A0AA] hover:text-[#ECECEF]';
+        document.getElementById('sl-m-dehaze').value = cur.dehaze; document.getElementById('val-m-dehaze').textContent = '+' + cur.dehaze;
+        document.getElementById('sl-m-exposure').value = Math.round(cur.exposure*100); document.getElementById('val-m-exposure').textContent = (cur.exposure>=0?'+':'')+cur.exposure.toFixed(2)+' EV';
+        document.getElementById('sl-m-contrast').value = cur.contrast; document.getElementById('val-m-contrast').textContent = (cur.contrast>0?'+':'')+cur.contrast;
+        document.getElementById('sl-m-saturation').value = cur.saturation; document.getElementById('val-m-saturation').textContent = (cur.saturation>0?'+':'')+cur.saturation;
+        document.getElementById('sl-m-feather').value = cur.feather; document.getElementById('val-m-feather').textContent = cur.feather + '%';
+      }
+    }
+
+    // Bind Canvas Drag & Resize for Selected Radial Mask
+    (function bindMaskHandleDrag() {
+      const handle = document.getElementById('active-mask-handle');
+      const resizer = document.getElementById('active-mask-resize');
+      let mode = null, sx = 0, sy = 0, orig = null;
+      handle.addEventListener('mousedown', e => {
+        if (e.target === resizer) return;
+        const m = getPhoto().recipe.masks.find(x => x.id === selectedMaskId);
+        if (!m) return;
+        e.stopPropagation(); mode = 'move'; sx = e.clientX; sy = e.clientY; orig = { ...m };
+      });
+      resizer.addEventListener('mousedown', e => {
+        const m = getPhoto().recipe.masks.find(x => x.id === selectedMaskId);
+        if (!m) return;
+        e.stopPropagation(); mode = 'resize'; sx = e.clientX; sy = e.clientY; orig = { ...m };
+      });
+      window.addEventListener('mouseup', () => mode = null);
+      window.addEventListener('mousemove', e => {
+        if (!mode) return;
+        const m = getPhoto().recipe.masks.find(x => x.id === selectedMaskId);
+        if (!m) return;
+        const rect = document.getElementById('photo-frame').getBoundingClientRect();
+        const dx = ((e.clientX - sx) / rect.width) * 100, dy = ((e.clientY - sy) / rect.height) * 100;
+        if (mode === 'move') { m.x = Math.max(8, Math.min(92, orig.x + dx)); m.y = Math.max(8, Math.min(92, orig.y + dy)); }
+        else { m.rx = Math.max(10, Math.min(48, orig.rx + dx*0.7)); m.ry = Math.max(10, Math.min(46, orig.ry + dy*0.7)); }
+        applyVisuals();
+      });
+    })();
+
+    // ==================== MAIN APPLY VISUALS ====================
+    function applyVisuals() {
+      const p = getPhoto();
+      const showingBefore = isPeeking || !!peekRecipeOverride;
+      const r = peekRecipeOverride ? peekRecipeOverride : (isPeeking ? defaultRecipe() : p.recipe);
+      updateSVGColorEngine(r);
+
+      const img = document.getElementById('img-graded');
+      document.getElementById('img-original').src = p.src;
+      img.src = p.src;
+      img.style.filter = (isPeeking && !peekRecipeOverride) ? 'none' : buildCSSFilter(r, 0, true);
+      img.style.transform = r.rotate ? `rotate(${r.rotate}deg) scale(${1 + Math.abs(r.rotate)*0.025})` : 'none';
+      document.getElementById('vignette-overlay').style.opacity = (isPeeking && !peekRecipeOverride) ? 0 : (r.vignette / 100) * 0.75;
+      renderUniversalMasksOnCanvas(r, isPeeking && !peekRecipeOverride);
+
+      document.getElementById('hud-exif').textContent = `${p.name} · ${p.camera} · ${p.settings}`;
+      document.getElementById('hud-stars').textContent = p.stars ? '★'.repeat(p.stars) : '未评级';
+      document.getElementById('hud-flag').innerHTML = p.flag === 'pick' ? '<span class="w-2 h-2 rounded-full bg-[#22C55E] inline-block"></span>' : (p.flag === 'reject' ? '<span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>' : '');
+
+      syncAllControls(showingBefore ? r : p.recipe);
+      renderAIDiffBadges(p);
+      renderMaskPanel(p.recipe);
+      drawCurveCanvas();
+      drawLiveHistogram(r);
+      renderAIHistoryAndDiff(p);
+      if (viewMode === 'side') renderSideBySide();
+      if (viewMode === 'multi') renderMultiCompare();
+      if (viewMode === 'grid') renderGridGallery();
+    }
+
+    function syncAllControls(r) {
+      const set = (id, val, txt) => {
+        const el = document.getElementById('sl-' + id); if (el) el.value = val;
+        const lbl = document.getElementById('val-' + id); if (lbl) lbl.textContent = txt;
+      };
+      set('exposure', Math.round(r.exposure*100), (r.exposure>=0?'+':'')+r.exposure.toFixed(2)+' EV');
+      set('contrast', r.contrast, (r.contrast>0?'+':'')+r.contrast);
+      set('highlights', r.highlights, (r.highlights>0?'+':'')+r.highlights);
+      set('shadows', r.shadows, (r.shadows>0?'+':'')+r.shadows);
+      set('dehaze', r.dehaze, r.dehaze);
+      set('vignette', r.vignette, r.vignette);
+      set('temp', r.temp, (5500+r.temp*45)+' K');
+      set('tint', r.tint, (r.tint>0?'+':'')+r.tint);
+      set('vibrance', r.vibrance, (r.vibrance>0?'+':'')+r.vibrance);
+      set('rotate', Math.round(r.rotate*10), r.rotate.toFixed(1)+'°');
+      set('calShadowTint', r.calShadowTint, r.calShadowTint);
+      set('calRedH', r.calRedH, r.calRedH); set('calRedS', r.calRedS, r.calRedS);
+      set('calGreenH', r.calGreenH, r.calGreenH); set('calGreenS', r.calGreenS, r.calGreenS);
+      set('calBlueH', r.calBlueH, r.calBlueH); set('calBlueS', r.calBlueS, r.calBlueS);
+
+      const ch = r.hsl[activeHslChannel];
+      document.getElementById('sl-hsl-h').value = ch.h; document.getElementById('val-hsl-h').textContent = ch.h;
+      document.getElementById('sl-hsl-s').value = ch.s; document.getElementById('val-hsl-s').textContent = ch.s;
+      document.getElementById('sl-hsl-l').value = ch.l; document.getElementById('val-hsl-l').textContent = ch.l;
+
+      // Tab & Sub-tab indicators
+      const lightMod = [r.exposure,r.contrast,r.highlights,r.shadows,r.dehaze,r.vignette].some(v=>v!==0);
+      const curveMod = ['rgb','r','g','b'].some(c => r.curves[c].some((v,i)=>Math.abs(v-i*0.25)>0.005));
+      const colorMod = r.temp!==0 || r.tint!==0 || r.vibrance!==0 || r.suppressedColors.length>0 || Object.values(r.hsl).some(v=>v.h||v.s||v.l);
+      const calMod = [r.calShadowTint,r.calRedH,r.calRedS,r.calGreenH,r.calGreenS,r.calBlueH,r.calBlueS].some(v=>v!==0);
+      document.getElementById('dot-es-light').classList.toggle('hidden', !lightMod);
+      document.getElementById('dot-es-curve').classList.toggle('hidden', !curveMod);
+      document.getElementById('dot-es-color').classList.toggle('hidden', !colorMod);
+      document.getElementById('dot-es-cal').classList.toggle('hidden', !calMod);
+      document.getElementById('badge-rt-edit').classList.toggle('hidden', !(lightMod||curveMod||colorMod||calMod));
+      document.getElementById('badge-rt-mask').classList.toggle('hidden', r.masks.length === 0);
+
+      // Pure Color Suppress Dots + HSL Swatches
+      document.getElementById('suppressed-count').textContent = `${r.suppressedColors.length} 项`;
+      document.getElementById('suppress-dots').innerHTML = HSL_CHANNELS.map(c => {
+        const on = r.suppressedColors.includes(c.id);
+        return `<button onclick="toggleSuppressColor('${c.id}')" title="点击${on?'恢复':'压制去掉'}${c.name}" class="flex-1 py-1 rounded border text-[10px] flex flex-col items-center gap-0.5 transition ${on ? 'border-[#EF4444] bg-[#EF4444]/15 text-[#ECECEF]' : 'border-[#2E2E34] bg-[#141416] text-[#A0A0AA]'}"><span class="w-2.5 h-2.5 rounded-full" style="background:${c.color}; opacity:${on?0.3:0.95}"></span><span class="${on?'line-through text-[#EF4444]':''}">${c.short}</span></button>`;
+      }).join('');
+      document.getElementById('hsl-swatches').innerHTML = HSL_CHANNELS.map(c => {
+        const active = c.id === activeHslChannel, mod = r.hsl[c.id].h||r.hsl[c.id].s||r.hsl[c.id].l;
+        return `<button onclick="selectHslChannel('${c.id}')" class="w-7 h-7 rounded-full flex items-center justify-center border-2 transition relative ${active ? 'border-white scale-110' : 'border-transparent hover:border-[#52525B]'}"><span class="w-4 h-4 rounded-full" style="background:${c.color}"></span>${mod?'<span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] absolute -bottom-0.5"></span>':''}</button>`;
+      }).join('');
+    }
+
+    // ==================== CURVE CANVAS WITH AI BEFORE GHOST CURVE ====================
+    const curveCanvas = document.getElementById('curve-canvas');
+    const curveCtx = curveCanvas.getContext('2d');
+    let dragCurveIdx = -1;
+
+    function setCurveChannel(ch) {
+      activeCurveChannel = ch;
+      const styles = {
+        rgb: ['bg-[#ECECEF] text-[#141416]', 'bg-[#141416] text-[#A0A0AA] border border-[#2E2E34]'],
+        r: ['bg-[#EF4444] text-white', 'bg-[#141416] text-[#EF4444] border border-[#2E2E34]'],
+        g: ['bg-[#22C55E] text-[#09090B]', 'bg-[#141416] text-[#22C55E] border border-[#2E2E34]'],
+        b: ['bg-[#38BDF8] text-[#09090B]', 'bg-[#141416] text-[#38BDF8] border border-[#2E2E34]']
+      };
+      ['rgb','r','g','b'].forEach(k => document.getElementById('cc-'+k).className = 'px-2 py-1 rounded text-[10px] font-medium transition ' + (k===ch ? styles[k][0] : styles[k][1]));
+      drawCurveCanvas();
+    }
+
+    function drawCurveCanvas() {
+      const p = getPhoto(), pts = p.recipe.curves[activeCurveChannel];
+      const w = curveCanvas.width, h = curveCanvas.height, pad = 12, iw = w - pad*2, ih = h - pad*2;
+      curveCtx.clearRect(0, 0, w, h);
+      curveCtx.strokeStyle = 'rgba(255,255,255,0.06)'; curveCtx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) {
+        const gx = pad + iw*i/4, gy = pad + ih*i/4;
+        curveCtx.beginPath(); curveCtx.moveTo(gx, pad); curveCtx.lineTo(gx, h-pad); curveCtx.stroke();
+        curveCtx.beginPath(); curveCtx.moveTo(pad, gy); curveCtx.lineTo(w-pad, gy); curveCtx.stroke();
+      }
+      curveCtx.strokeStyle = 'rgba(255,255,255,0.12)'; curveCtx.setLineDash([3,3]);
+      curveCtx.beginPath(); curveCtx.moveTo(pad, h-pad); curveCtx.lineTo(w-pad, pad); curveCtx.stroke();
+      curveCtx.setLineDash([]);
+
+      const drawSpline = (arr, color, lw, dash) => {
+        curveCtx.strokeStyle = color; curveCtx.lineWidth = lw; curveCtx.setLineDash(dash);
+        curveCtx.beginPath();
+        for (let i = 0; i <= 48; i++) {
+          const t = i/48, seg = Math.min(3, Math.floor(t*4)), lt = t*4 - seg;
+          const p0=arr[Math.max(0,seg-1)], p1=arr[seg], p2=arr[Math.min(4,seg+1)], p3=arr[Math.min(4,seg+2)];
+          const y = Math.max(0, Math.min(1, 0.5*((2*p1)+(-p0+p2)*lt+(2*p0-5*p1+4*p2-p3)*lt*lt+(-p0+3*p1-3*p2+p3)*lt*lt*lt)));
+          const cx = pad + t*iw, cy = h - pad - y*ih;
+          if (i===0) curveCtx.moveTo(cx, cy); else curveCtx.lineTo(cx, cy);
+        }
+        curveCtx.stroke(); curveCtx.setLineDash([]);
+      };
+
+      const prevPts = p.aiHistory.length ? p.aiHistory[0].prev.curves[activeCurveChannel] : null;
+      const changedByAI = prevPts && prevPts.some((v,i) => Math.abs(v - pts[i]) > 0.004);
+      document.getElementById('curve-diff-legend').classList.toggle('hidden', !changedByAI);
+      if (changedByAI) drawSpline(prevPts, 'rgba(245,158,11,0.8)', 1.6, [4,3]);
+
+      const colors = { rgb: changedByAI ? '#38BDF8' : '#ECECEF', r: '#EF4444', g: '#22C55E', b: '#38BDF8' };
+      drawSpline(pts, colors[activeCurveChannel], 2, []);
+      pts.forEach((y, i) => {
+        const cx = pad + (i/4)*iw, cy = h - pad - y*ih;
+        curveCtx.beginPath(); curveCtx.arc(cx, cy, i===dragCurveIdx?6:4.5, 0, Math.PI*2);
+        curveCtx.fillStyle = '#141416'; curveCtx.fill();
+        curveCtx.lineWidth = 1.8; curveCtx.strokeStyle = colors[activeCurveChannel]; curveCtx.stroke();
+      });
+    }
+
+    curveCanvas.addEventListener('mousedown', e => {
+      const rect = curveCanvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left)*(curveCanvas.width/rect.width), my = (e.clientY - rect.top)*(curveCanvas.height/rect.height);
+      const pad = 12, iw = curveCanvas.width-pad*2, ih = curveCanvas.height-pad*2;
+      let best = -1, bestD = 26;
+      getPhoto().recipe.curves[activeCurveChannel].forEach((y, i) => {
+        const d = Math.hypot(mx - (pad + (i/4)*iw), my - (curveCanvas.height - pad - y*ih));
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      dragCurveIdx = best;
+    });
+    window.addEventListener('mouseup', () => { if (dragCurveIdx !== -1) { dragCurveIdx = -1; drawCurveCanvas(); } });
+    window.addEventListener('mousemove', e => {
+      if (dragCurveIdx === -1) return;
+      const rect = curveCanvas.getBoundingClientRect(), my = (e.clientY - rect.top)*(curveCanvas.height/rect.height);
+      getPhoto().recipe.curves[activeCurveChannel][dragCurveIdx] = Math.max(0, Math.min(1, 1 - (my - 12)/(curveCanvas.height - 24)));
+      applyVisuals(); renderFilmstrip();
+    });
+    curveCanvas.addEventListener('dblclick', resetCurve);
+    function resetCurve() { getPhoto().recipe.curves[activeCurveChannel] = [0,0.25,0.5,0.75,1]; applyVisuals(); renderFilmstrip(); }
+    function applyCurvePreset(k) { getPhoto().recipe.curves.rgb = k==='s' ? [0,0.20,0.51,0.81,1] : [0.06,0.24,0.50,0.77,0.96]; applyVisuals(); renderFilmstrip(); }
+
+    // ==================== AI SLIDER DIFF OVERLAYS & STRUCTURED DIFF CARD ====================
+    function initSliderDiffOverlays() {
+      Object.keys(PARAM_INFO).forEach(key => {
+        const sl = document.getElementById('sl-' + key);
+        if (!sl || sl.dataset.wrapped) return;
+        sl.dataset.wrapped = '1';
+        const wrap = document.createElement('div');
+        wrap.className = 'relative flex items-center flex-1';
+        sl.parentNode.insertBefore(wrap, sl);
+        wrap.appendChild(sl);
+        const tick = document.createElement('div');
+        tick.id = 'ghost-' + key;
+        tick.className = 'hidden pointer-events-none absolute top-1/2 -translate-y-1/2 w-[2px] h-2.5 rounded-full bg-[#F59E0B]';
+        wrap.appendChild(tick);
+        const valEl = document.getElementById('val-' + key);
+        if (valEl) {
+          const badge = document.createElement('span');
+          badge.id = 'diff-' + key;
+          badge.className = 'hidden ml-1.5 inline-flex items-center gap-1 text-[10px] mono';
+          valEl.parentNode.insertBefore(badge, valEl.nextSibling);
+        }
+      });
+    }
+
+    function revertSingleParam(key) {
+      const p = getPhoto(); if (!p.aiHistory.length) return;
+      p.recipe[key] = p.aiHistory[0].prev[key];
+      applyVisuals(); renderFilmstrip();
+      showToast(`已将「${PARAM_INFO[key].label}」还原至 AI 改动前`);
+    }
+
+    function renderAIDiffBadges(p) {
+      const prev = p.aiHistory.length ? p.aiHistory[0].prev : null;
+      Object.entries(PARAM_INFO).forEach(([key, meta]) => {
+        const sl = document.getElementById('sl-' + key), tick = document.getElementById('ghost-' + key), badge = document.getElementById('diff-' + key);
+        if (!sl || !tick || !badge) return;
+        const changed = prev && Math.abs(prev[key] - p.recipe[key]) > 0.001;
+        tick.classList.toggle('hidden', !changed);
+        badge.classList.toggle('hidden', !changed);
+        if (changed) {
+          const min = parseFloat(sl.min), max = parseFloat(sl.max);
+          tick.style.left = Math.max(2, Math.min(98, ((prev[key]*meta.scale - min)/(max - min))*100)) + '%';
+          badge.innerHTML = `<span class="text-[#F59E0B]">${meta.fmt(prev[key])}→</span><button onclick="revertSingleParam('${key}')" title="还原单项" class="text-[#A0A0AA] hover:text-white px-0.5 rounded hover:bg-[#2E2E34]">↺</button>`;
+        }
+      });
+    }
+
+    function renderAIHistoryAndDiff(p) {
+      const card = document.getElementById('ai-diff-card');
+      const rows = document.getElementById('ai-diff-rows');
+      const hist = document.getElementById('ai-history');
+      const histTitle = document.getElementById('ai-history-title');
+
+      if (!p.aiHistory.length) {
+        card.classList.add('hidden');
+        histTitle.classList.add('hidden');
+        hist.innerHTML = '';
+        document.getElementById('btn-ai-retry').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('btn-ai-retry').classList.remove('hidden');
+      const latest = p.aiHistory[0];
+      const prev = latest.prev, cur = p.recipe;
+      const itemsHTML = [];
+
+      Object.entries(PARAM_INFO).forEach(([k, m]) => {
+        if (Math.abs(prev[k] - cur[k]) > 0.001) {
+          itemsHTML.push(`
+            <div class="flex items-center justify-between gap-2 py-0.5">
+              <button onclick="jumpToControl('${m.tab}','${m.sub}')" class="text-[#A0A0AA] hover:text-[#38BDF8] truncate text-left">${m.label} →</button>
+              <div class="flex items-center gap-1.5 mono text-[10px] shrink-0">
+                <span class="text-[#F59E0B]">${m.fmt(prev[k])}</span><span class="text-[#6E6E78]">→</span><span class="text-[#38BDF8]">${m.fmt(cur[k])}</span>
+                <button onclick="revertSingleParam('${k}')" class="text-[#6E6E78] hover:text-white px-1 rounded hover:bg-[#2E2E34]" title="单项还原">↺</button>
+              </div>
+            </div>`);
+        }
+      });
+      if (prev.curves.rgb.some((v,i)=>Math.abs(v-cur.curves.rgb[i])>0.004)) {
+        itemsHTML.push(`<div class="flex items-center justify-between py-0.5"><button onclick="jumpToControl('edit','curve')" class="text-[#A0A0AA] hover:text-[#38BDF8]">RGB 色调曲线 →</button><span class="mono text-[10px] text-[#38BDF8]">已叠绘虚线对比</span></div>`);
+      }
+      if (cur.suppressedColors.length !== prev.suppressedColors.length) {
+        itemsHTML.push(`<div class="flex items-center justify-between py-0.5"><button onclick="jumpToControl('edit','color')" class="text-[#A0A0AA] hover:text-[#38BDF8]">杂色通道压制 →</button><span class="mono text-[10px] text-[#38BDF8]">${cur.suppressedColors.length} 项</span></div>`);
+      }
+      if (cur.masks.length > prev.masks.length) {
+        const newest = cur.masks[0];
+        itemsHTML.push(`<div class="flex items-center justify-between py-0.5"><button onclick="jumpToControl('mask')" class="text-[#A0A0AA] hover:text-[#38BDF8]">新建局部蒙版 →</button><span class="mono text-[10px] text-[#38BDF8]">${newest.name}</span></div>`);
+      }
+
+      card.classList.toggle('hidden', itemsHTML.length === 0);
+      rows.innerHTML = itemsHTML.join('');
+
+      histTitle.classList.remove('hidden');
+      hist.innerHTML = p.aiHistory.slice(0, 4).map((item, idx) => `
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#141519] border border-[#2A2D36] flex items-center justify-between gap-2 text-[10px]">
+          <div class="min-w-0 flex-1"><div class="text-[#ECECEF] truncate">“${item.prompt}”</div><div class="text-[#6E6E78] truncate mono">${item.summary}</div></div>
+          <button onclick="undoAIStep(${idx})" class="shrink-0 text-[#A0A0AA] hover:text-[#ECECEF] px-1.5 py-0.5 rounded hover:bg-[#23262E]">撤回</button>
+        </div>`).join('');
+    }
+
+    // ==================== AI EXECUTION (CLEANLY DECOUPLED) ====================
+    function quickPrompt(txt) { document.getElementById('ai-input').value = txt; runAIPrompt(); }
+    function runAIPrompt(isRetry = false) {
+      const input = document.getElementById('ai-input');
+      const txt = (isRetry ? lastPromptText : input.value.trim()) || (refAttached ? '按参考图色调风格调整' : '');
+      if (!txt) { showToast('请输入自然语言调图指令或添加参考图'); return; }
+      lastPromptText = txt;
+      document.getElementById('ai-loading').classList.remove('hidden');
+      document.getElementById('btn-ai-send').disabled = true;
+
+      setTimeout(() => {
+        const p = getPhoto(), prev = cloneRecipe(p.recipe), r = cloneRecipe(p.recipe);
+        const jitter = isRetry ? (Math.random() > 0.5 ? 1 : -1) * 6 : 0;
+        const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+        const changes = [];
+
+        if (/局部|远山|区域|蒙版/.test(txt)) {
+          const id = 'msk_' + (maskSeq++);
+          const isSky = /天空|云/.test(txt);
+          r.masks.unshift({
+            id, name: isSky ? 'AI · 天空压暗渐变' : 'AI · 远山去灰区域',
+            shape: isSky ? 'linear' : 'radial', enabled: true, invert: false,
+            x: 52, y: isSky ? 42 : 31, rx: 32, ry: 20, feather: 55,
+            dehaze: isSky ? 18 : clamp(54 + jitter, 20, 90),
+            exposure: isSky ? -0.65 : -0.15, contrast: 8, saturation: 6
+          });
+          selectedMaskId = id;
+          changes.push(isSky ? '新建线性渐变蒙版 (曝光 -0.65EV)' : '新建椭圆蒙版 (局部去灰 +54)');
+        }
+        if (/黄紫|杂色|干净|去浊/.test(txt)) {
+          r.suppressedColors = ['yellow', 'purple', 'magenta'];
+          r.hsl.yellow.s = -45; r.hsl.purple.s = -45; r.hsl.magenta.s = -45;
+          changes.push('色彩压制黄/紫/品红杂色');
+        }
+        if (/曲线|S曲线|s曲线|S 曲线|高光/.test(txt)) {
+          r.curves.rgb = [0, 0.20, 0.51, 0.81, 1];
+          r.highlights = clamp(-38 + jitter, -90, 90);
+          changes.push('RGB 柔和 S 曲线', `高光 ${r.highlights}`);
+        }
+        if (/蓝原色|青橙|三原色|电影/.test(txt)) {
+          r.calBlueH = clamp(-26 + jitter, -50, 50);
+          r.calBlueS = clamp(22, -50, 50);
+          r.calRedH = clamp(12, -50, 50);
+          changes.push(`蓝原色 ${r.calBlueH}/+${r.calBlueS}`, `红原色 +${r.calRedH}`);
+        }
+        if (/暖|日落|参考/.test(txt) || refAttached) {
+          r.temp = clamp(18 + jitter, -45, 45);
+          r.shadows = clamp(30, -80, 80);
+          changes.push('色温暖调', '阴影 +30');
+        }
+        if (changes.length === 0) {
+          r.highlights = clamp(-28, -90, 90);
+          r.curves.rgb = [0, 0.22, 0.51, 0.79, 1];
+          changes.push('高光 -28', '轻微 S 曲线');
+        }
+
+        p.recipe = r;
+        p.aiHistory.unshift({ prompt: txt, summary: changes.join(' · '), prev });
+        if (!isRetry) input.value = '';
+        document.getElementById('ai-loading').classList.add('hidden');
+        document.getElementById('btn-ai-send').disabled = false;
+        applyVisuals(); renderFilmstrip();
+        showToast('AI 已完成调图：改动明细与曲线虚线已同步');
+      }, 500);
+    }
+
+    function retryLastAI() { runAIPrompt(true); }
+    function undoAIStep(idx) {
+      const p = getPhoto(); if (!p.aiHistory[idx]) return;
+      p.recipe = cloneRecipe(p.aiHistory[idx].prev);
+      p.aiHistory.splice(0, idx + 1);
+      selectedMaskId = p.recipe.masks[0]?.id || null;
+      applyVisuals(); renderFilmstrip();
+      showToast('已撤回该轮 AI 调整');
+    }
+    function setPeekStep(idx) {
+      const p = getPhoto(); if (!p.aiHistory[idx]) return;
+      peekRecipeOverride = p.aiHistory[idx].prev;
+      const b = document.getElementById('peek-badge'); b.textContent = '本轮 AI 改前 (松开恢复)'; b.classList.remove('hidden');
+      applyVisuals();
+    }
+    function clearPeekStep() {
+      if (!peekRecipeOverride) return;
+      peekRecipeOverride = null;
+      const b = document.getElementById('peek-badge'); b.textContent = '原片 (Before · 松开恢复)'; b.classList.add('hidden');
+      applyVisuals();
+    }
+    function toggleRefPhoto(show) { refAttached = show; document.getElementById('ref-chip').classList.toggle('hidden', !show); }
+
+    // ==================== SLIDERS, HSL, HISTOGRAM ====================
+    function onSlider(key, val) { getPhoto().recipe[key] = val; applyVisuals(); renderFilmstrip(); }
+    function selectHslChannel(cid) {
+      activeHslChannel = cid;
+      document.getElementById('hsl-active-label').textContent = `HSL · ${HSL_CHANNELS.find(c=>c.id===cid).name}`;
+      syncAllControls(getPhoto().recipe);
+    }
+    function onHslSlider(prop, val) { getPhoto().recipe.hsl[activeHslChannel][prop] = val; applyVisuals(); renderFilmstrip(); }
+    function toggleSuppressColor(cid) {
+      const r = getPhoto().recipe, idx = r.suppressedColors.indexOf(cid);
+      if (idx >= 0) { r.suppressedColors.splice(idx, 1); r.hsl[cid].s = 0; }
+      else { r.suppressedColors.push(cid); r.hsl[cid].s = -45; }
+      applyVisuals(); renderFilmstrip();
+    }
+    function resetSection(sec) {
+      const r = getPhoto().recipe;
+      if (sec === 'light') { r.exposure=0; r.contrast=0; r.highlights=0; r.shadows=0; r.dehaze=0; r.vignette=0; }
+      if (sec === 'color') { r.temp=0; r.tint=0; r.vibrance=0; r.hsl=defaultHsl(); r.suppressedColors=[]; }
+      if (sec === 'cal') { r.calShadowTint=0; r.calRedH=0; r.calRedS=0; r.calGreenH=0; r.calGreenS=0; r.calBlueH=0; r.calBlueS=0; }
+      applyVisuals(); renderFilmstrip();
+    }
+
+    function drawLiveHistogram(r) {
+      const c = document.getElementById('hist-canvas'), ctx = c.getContext('2d'), w = c.width, h = c.height;
+      ctx.clearRect(0, 0, w, h);
+      const shift = r.exposure*22 + r.shadows*0.14 + r.highlights*0.1 + (r.curves.rgb[2]-0.5)*36;
+      const spread = 1 + r.contrast*0.005 + r.dehaze*0.005 + (r.curves.rgb[3]-r.curves.rgb[1]-0.5)*0.8;
+      [
+        { color: 'rgba(239,68,68,0.48)', mean: 0.48 + r.temp*0.0035 },
+        { color: 'rgba(34,197,94,0.45)', mean: 0.50 - r.tint*0.0025 },
+        { color: 'rgba(56,189,248,0.52)', mean: 0.54 - r.temp*0.004 + r.calBlueS*0.0015 }
+      ].forEach(ch => {
+        ctx.beginPath(); ctx.moveTo(0, h);
+        for (let x = 0; x <= w; x += 3) {
+          const nx = ((x - shift)/w - 0.5)/Math.max(0.5, spread) + 0.5;
+          const v = Math.exp(-Math.pow((nx-(ch.mean-0.18))/0.14,2)) + 0.78*Math.exp(-Math.pow((nx-(ch.mean+0.16))/0.13,2));
+          ctx.lineTo(x, h - Math.min(1, v*0.68)*(h-5));
+        }
+        ctx.lineTo(w, h); ctx.closePath(); ctx.fillStyle = ch.color; ctx.fill();
+      });
+      document.getElementById('clip-highlight').classList.toggle('hidden', r.exposure < 0.95);
+      document.getElementById('clip-shadow').classList.toggle('hidden', r.exposure > -0.95);
+    }
+
+    // ==================== VIEWS, GROUPS, FILMSTRIP, MODALS ====================
+    function renderGroups() {
+      document.getElementById('group-tabs').innerHTML = groups.map(g => {
+        const active = g.id === activeGroup;
+        return `<button onclick="selectGroup('${g.id}')" class="px-2.5 py-1 rounded text-[11px] whitespace-nowrap transition ${active ? 'bg-[#32323A] text-[#ECECEF] font-medium' : 'text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30]'}">${g.isTimelapse?'<span class="text-[#F59E0B] mr-1">⏱</span>':''}${g.name} <span class="mono opacity-60">(${g.simCount})</span></button>`;
+      }).join('');
+      document.getElementById('btn-batch-label').textContent = `批量同步 (${groups.find(g=>g.id===activeGroup).simCount})`;
+    }
+    function selectGroup(gid) {
+      activeGroup = gid;
+      const vis = getVisiblePhotos();
+      if (vis.length && !vis.some(p=>p.id===activePhotoId)) activePhotoId = vis[0].id;
+      renderGroups(); renderFilmstrip(); applyVisuals();
+    }
+    function isEdited(r) { return r.exposure||r.contrast||r.highlights||r.dehaze||r.calBlueH||r.suppressedColors.length||r.masks.length||r.curves.rgb.some((v,i)=>Math.abs(v-i*0.25)>0.005); }
+    function renderFilmstrip() {
+      document.getElementById('filmstrip').innerHTML = getVisiblePhotos().map(p => {
+        const active = p.id === activePhotoId;
+        return `<div onclick="selectPhoto(${p.id})" class="relative w-24 h-16 shrink-0 rounded overflow-hidden cursor-pointer border-2 transition ${active?'border-[#38BDF8]':'border-transparent hover:border-[#484852]'} ${p.flag==='reject'?'opacity-40':''}">
+          <img src="${p.src}" class="w-full h-full object-cover" style="filter:${buildCSSFilter(p.recipe,0,active)}" alt="${p.name}" />
+          ${p.flag==='pick'?'<span class="absolute top-1 left-1 w-2 h-2 rounded-full bg-[#22C55E]"></span>':''}
+          ${p.flag==='reject'?'<span class="absolute top-1 left-1 px-1 rounded text-[9px] bg-[#EF4444] text-white font-bold">X</span>':''}
+          ${p.isKeyframe?'<span class="absolute top-1 right-1 px-1 rounded text-[9px] bg-[#F59E0B] text-[#09090B] font-semibold">KF</span>':''}
+          ${isEdited(p.recipe)?'<span class="absolute bottom-1 right-1 w-2 h-2 rounded-full bg-[#38BDF8]"></span>':''}
+          <div class="absolute bottom-0 inset-x-0 px-1 py-0.5 bg-gradient-to-t from-black/80 to-transparent text-[9px] mono text-[#ECECEF] truncate">${p.name}</div>
+        </div>`;
+      }).join('');
+    }
+    function selectPhoto(id) { activePhotoId = id; selectedMaskId = getPhoto().recipe.masks[0]?.id || null; renderFilmstrip(); applyVisuals(); }
+
+    function setSideBase(base) {
+      sideCompareBase = base;
+      document.getElementById('sb-raw').className = base==='raw' ? 'px-2 py-0.5 rounded bg-[#2E2E34] text-[#ECECEF]' : 'px-2 py-0.5 rounded text-[#A0A0AA]';
+      document.getElementById('sb-lastAI').className = base==='lastAI' ? 'px-2 py-0.5 rounded bg-[#2E2E34] text-[#ECECEF]' : 'px-2 py-0.5 rounded text-[#A0A0AA]';
+      renderSideBySide();
+    }
+    function renderSideBySide() {
+      const p = getPhoto(), useLast = sideCompareBase==='lastAI' && p.aiHistory.length>0;
+      const beforeR = useLast ? p.aiHistory[0].prev : defaultRecipe();
+      document.getElementById('side-before-img').src = p.src;
+      document.getElementById('side-after-img').src = p.src;
+      document.getElementById('side-before-img').style.filter = useLast ? buildCSSFilter(beforeR,0,false) : 'none';
+      document.getElementById('side-after-img').style.filter = buildCSSFilter(p.recipe,0,true);
+      document.getElementById('side-after-masks').innerHTML = p.recipe.masks.filter(m=>m.enabled).map(maskLayerHTML).join('');
+      document.getElementById('side-before-label').textContent = useLast ? '本轮 AI 改前 (Before)' : '原片 RAW (Before)';
+      document.getElementById('side-diff-summary').textContent = p.aiHistory.length ? `最新改动：${p.aiHistory[0].summary}` : '右侧调色或 AI 指令实时更新对比';
+    }
+    function renderMultiCompare() {
+      const r = getPhoto().recipe;
+      document.getElementById('multi-grid').innerHTML = [
+        { label: '代表图 1 · 顺光雪山 (0.0 EV)', src: './assets/sample_snow_lake.jpg', ev: 0 },
+        { label: '代表图 2 · 林间阴影 (+0.35 EV 智能校准)', src: './assets/sample_pine_forest.jpg', ev: 0.35 },
+        { label: '代表图 3 · 日落逆光 (-0.25 EV 保护高光)', src: './assets/sample_lake_sunset.jpg', ev: -0.25 }
+      ].map(item => `<div class="rounded-lg overflow-hidden border border-[#2E2E34] bg-[#1C1C1F]"><div class="aspect-[3/2] relative overflow-hidden"><img src="${item.src}" class="w-full h-full object-cover" style="filter:${buildCSSFilter(r,item.ev,true)}" />${r.masks.filter(m=>m.enabled).map(maskLayerHTML).join('')}</div><div class="px-2.5 py-1.5 text-[11px] mono text-[#A0A0AA] truncate">${item.label}</div></div>`).join('');
+    }
+    function renderGridGallery() {
+      document.getElementById('gallery-grid').innerHTML = getVisiblePhotos().map(p => `<div onclick="selectPhoto(${p.id}); setViewMode('single');" class="rounded-lg overflow-hidden border ${p.id===activePhotoId?'border-[#38BDF8]':'border-[#2E2E34]'} bg-[#1C1C1F] cursor-pointer ${p.flag==='reject'?'opacity-45':''}"><div class="aspect-[3/2] relative overflow-hidden"><img src="${p.src}" class="w-full h-full object-cover" style="filter:${buildCSSFilter(p.recipe,0,p.id===activePhotoId)}" /></div><div class="px-2.5 py-1.5 flex items-center justify-between text-[11px]"><span class="mono text-[#ECECEF] truncate">${p.name}</span><span class="text-[#F59E0B] text-[10px]">${p.stars?'★'.repeat(p.stars):''}</span></div></div>`).join('');
+    }
+    function setViewMode(mode) {
+      viewMode = mode;
+      ['grid','single','split','side','multi'].forEach(m => document.getElementById('vm-'+m).className = m===mode ? 'px-2 py-1 rounded text-[11px] flex items-center gap-1 bg-[#2E2E34] text-[#ECECEF] font-medium transition' : 'px-2 py-1 rounded text-[11px] flex items-center gap-1 text-[#A0A0AA] hover:text-[#ECECEF] transition');
+      document.getElementById('stage-single').classList.toggle('hidden', mode!=='single' && mode!=='split');
+      document.getElementById('stage-side').classList.toggle('hidden', mode!=='side');
+      document.getElementById('stage-multi').classList.toggle('hidden', mode!=='multi');
+      document.getElementById('stage-grid').classList.toggle('hidden', mode!=='grid');
+      const isSplit = mode === 'split';
+      document.getElementById('split-before-wrap').classList.toggle('hidden', !isSplit);
+      document.getElementById('split-divider').classList.toggle('hidden', !isSplit);
+      document.getElementById('split-after-badge').classList.toggle('hidden', !isSplit);
+      applyVisuals();
+    }
+
+    const divider = document.getElementById('split-divider'), frame = document.getElementById('photo-frame');
+    let dragSplit = false;
+    divider.addEventListener('mousedown', () => dragSplit = true);
+    window.addEventListener('mouseup', () => dragSplit = false);
+    window.addEventListener('mousemove', e => {
+      if (!dragSplit) return;
+      const rect = frame.getBoundingClientRect(), pct = Math.max(5, Math.min(95, ((e.clientX-rect.left)/rect.width)*100));
+      divider.style.left = pct + '%'; document.getElementById('split-before-wrap').style.clipPath = `inset(0 ${100-pct}% 0 0)`;
+    });
+
+    function setPeek(v) { isPeeking = v; document.getElementById('peek-badge').classList.toggle('hidden', !v); applyVisuals(); }
+    function setFilter(f) { activeFilter = f; ['all','pick','hideX'].forEach(k=>document.getElementById('flt-'+k).className = k===f?'px-2 py-0.5 rounded text-[11px] bg-[#2E2E34] text-[#ECECEF]':'px-2 py-0.5 rounded text-[11px] text-[#A0A0AA]'); renderFilmstrip(); applyVisuals(); }
+    function togglePresetsDrawer() { document.getElementById('presets-drawer').classList.toggle('hidden'); document.getElementById('presets-list').innerHTML = savedPresets.map((pr,i)=>`<button onclick="applyPreset(${i})" class="w-full text-left p-2 rounded-lg bg-[#232327] hover:bg-[#2A2A30] border border-[#2E2E34] space-y-0.5"><div class="font-medium text-[#ECECEF]">${pr.name}</div><div class="text-[10px] text-[#6E6E78]">${pr.tag}</div></button>`).join(''); }
+    function applyPreset(i) { getPhoto().recipe = cloneRecipe(savedPresets[i].recipe); selectedMaskId = getPhoto().recipe.masks[0]?.id||null; applyVisuals(); renderFilmstrip(); showToast(`已套用「${savedPresets[i].name}」`); }
+    function saveCurrentAsPreset() { savedPresets.unshift({ name: `自定义风光 #${savedPresets.length+1}`, tag: '含曲线与蒙版', recipe: cloneRecipe(getPhoto().recipe) }); togglePresetsDrawer(); togglePresetsDrawer(); showToast('已保存到预设库'); }
+
+    function openModal(n) {
+      closeModals();
+      if (n === 'export') { const p = getPhoto(); document.getElementById('wm-img').src = p.src; document.getElementById('wm-img').style.filter = buildCSSFilter(p.recipe,0,true); document.getElementById('wm-camera').textContent = p.camera; document.getElementById('wm-lens').textContent = p.lens; document.getElementById('wm-settings').textContent = p.settings; }
+      if (n === 'timelapse') { document.getElementById('tl-skip-count').textContent = photos.filter(p=>p.flag==='reject').length; document.getElementById('tl-progress-wrap').classList.add('hidden'); }
+      document.getElementById('modal-' + n).classList.remove('hidden');
+    }
+    function closeModals() { ['batch','timelapse','export','api','shortcuts'].forEach(m => document.getElementById('modal-'+m).classList.add('hidden')); }
+    function executeBatchSync() {
+      const src = getPhoto(), scope = document.querySelector('input[name="batchScope"]:checked').value, mode = document.querySelector('input[name="adaptiveMode"]:checked').value, syncGeo = document.getElementById('sync-geometry').checked;
+      let count = 0;
+      photos.forEach(p => { if (p.flag==='reject' || (scope==='group' && activeGroup!=='all' && p.group!==activeGroup)) return; const nr = cloneRecipe(src.recipe); const ev = mode==='strict'?0:(mode==='smart'?-p.baseEv*0.7:-p.baseEv); nr.exposure = Math.max(-2, Math.min(2, nr.exposure+ev)); if (!syncGeo) nr.rotate = p.recipe.rotate; p.recipe = nr; count++; });
+      closeModals(); renderFilmstrip(); applyVisuals(); showToast(`已完成自适应批量同步（${count} 张示例 · 含曲线与通用蒙版）`);
+    }
+    function setTlMode(m) { const g = m==='graded'; document.getElementById('tl-mode-graded').className = g?'p-2.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 text-left':'p-2.5 rounded-lg border border-[#2E2E34] bg-[#141416] text-left'; document.getElementById('tl-mode-direct').className = !g?'p-2.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 text-left':'p-2.5 rounded-lg border border-[#2E2E34] bg-[#141416] text-left'; document.getElementById('tl-keyframe-panel').classList.toggle('hidden', !g); }
+    function runTimelapseExport() { const w=document.getElementById('tl-progress-wrap'), b=document.getElementById('tl-bar'), pct=document.getElementById('tl-pct'); w.classList.remove('hidden'); let v=0; const t=setInterval(()=>{ v+=20; b.style.width=v+'%'; pct.textContent=v+'%'; if(v>=100){ clearInterval(t); setTimeout(()=>{ closeModals(); showToast('4K 延时视频合成完成：./Iris_Export/Timelapse_4K_30fps.mp4'); }, 280); } }, 150); }
+    function toggleWatermarkPreview() { const on=document.getElementById('chk-watermark').checked; document.getElementById('wm-caption').classList.toggle('hidden',!on); document.getElementById('wm-frame').style.padding = on?'10px 10px 8px 10px':'0px'; }
+    function exportPreset(ext) { showToast(`已导出预设：川西风光${ext}`); }
+    function executeExport() { closeModals(); showToast('后台多线程导出已启动（sRGB ICC · 自动跳过 X 废片）'); }
+    function setProvider(p) { provider = p; document.getElementById('prov-openai').className = p==='openai'?'py-1.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 font-medium text-[#ECECEF]':'py-1.5 rounded-lg border border-[#2E2E34] bg-[#141416] text-[#A0A0AA]'; document.getElementById('prov-gemini').className = p==='gemini'?'py-1.5 rounded-lg border border-[#38BDF8] bg-[#38BDF8]/10 font-medium text-[#ECECEF]':'py-1.5 rounded-lg border border-[#2E2E34] bg-[#141416] text-[#A0A0AA]'; document.getElementById('api-baseurl').value = p==='openai'?'https://api.openai.com/v1':'https://generativelanguage.googleapis.com/v1beta'; fetchModels(); }
+    function fetchModels() { const st=document.getElementById('fetch-status'), sel=document.getElementById('model-select'); st.textContent='拉取模型列表中...'; st.className='text-[11px] text-[#38BDF8]'; setTimeout(()=>{ const l=provider==='openai'?['gpt-4o  [Vision · 推荐]','gpt-4.1  [Vision]','gpt-4o-mini  [Vision]']:['gemini-2.5-pro  [Vision · 推荐]','gemini-2.5-flash  [Vision]']; sel.innerHTML=l.map(m=>`<option value="${m.split(' ')[0]}">${m}</option>`).join(''); st.textContent=`● 已拉取 ${l.length} 个视觉模型`; st.className='text-[11px] text-[#22C55E]'; }, 300); }
+    function saveApiSettings() { document.getElementById('ai-model-pill').textContent = `${document.getElementById('model-select').value} (Vision)`; closeModals(); showToast('API 模型配置已保存'); }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { closeModals(); toggleQuickAIBar(false); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (rightTab === 'ai') document.getElementById('ai-input').focus(); else toggleQuickAIBar(true);
+        return;
+      }
+      const inInput = ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName);
+      if (inInput) {
+        if (document.activeElement.id === 'ai-input' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runAIPrompt(); }
+        if (document.activeElement.id === 'quick-ai-input' && e.key === 'Enter') { e.preventDefault(); runQuickAIBar(); }
+        return;
+      }
+      if (e.code === 'Space') { e.preventDefault(); if (!isPeeking) setPeek(true); return; }
+      const vis = getVisiblePhotos(), idx = vis.findIndex(p=>p.id===activePhotoId);
+      if (e.key === 'ArrowRight' && idx < vis.length-1) selectPhoto(vis[idx+1].id);
+      if (e.key === 'ArrowLeft' && idx > 0) selectPhoto(vis[idx-1].id);
+      if (e.key.toLowerCase() === 'g') setViewMode('grid');
+      if (e.key.toLowerCase() === 'e') setViewMode('single');
+      if (e.key.toLowerCase() === 'y') setViewMode(viewMode==='side'?'single':'side');
+      if (e.key.toLowerCase() === 'c') setViewMode('multi');
+      if (e.key === '\\') setViewMode(viewMode==='split'?'single':'split');
+      if (e.key.toLowerCase() === 'p') { getPhoto().flag='pick'; applyVisuals(); renderFilmstrip(); showToast('已标记保留 (P)'); }
+      if (e.key.toLowerCase() === 'x') { getPhoto().flag='reject'; applyVisuals(); renderFilmstrip(); showToast('已标记剔除 (X)'); }
+      if (e.key.toLowerCase() === 'o') { showMaskHeatmap=!showMaskHeatmap; applyVisuals(); showToast(showMaskHeatmap?'已显示蒙版红色热区 (O)':'已隐藏蒙版热区'); }
+      if (['0','1','2','3','4','5'].includes(e.key)) { getPhoto().stars=+e.key; applyVisuals(); renderFilmstrip(); }
+      if (e.key === 'Tab') { e.preventDefault(); document.getElementById('right-panel').classList.toggle('hidden'); document.getElementById('left-rail').classList.toggle('hidden'); }
+    });
+    document.addEventListener('keyup', e => { if (e.code === 'Space' && isPeeking) setPeek(false); });
+    function showToast(msg) { const t=document.getElementById('toast'); t.textContent=msg; t.classList.remove('hidden'); clearTimeout(window._tt); window._tt=setTimeout(()=>t.classList.add('hidden'), 2500); }
+
+    initSliderDiffOverlays();
+    renderGroups(); renderFilmstrip(); applyVisuals();
+  </script>
+</body>
+</html>
