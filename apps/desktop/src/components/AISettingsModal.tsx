@@ -10,6 +10,7 @@ import {
 } from '@iris/ai-orchestrator';
 import { CheckCircle2, KeyRound, Loader2, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { irisHttpTransport } from '../services/aiConfig';
+import { ModelSelectorPopover } from './ModelSelectorPopover';
 
 interface AISettingsModalProps {
   config: AIConfig;
@@ -106,8 +107,8 @@ export function AISettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between bg-[#232327]">
+      <div className="w-full max-w-lg rounded-xl bg-[#1C1C1F] border border-[#3F3F47] shadow-2xl">
+        <div className="px-4 py-3 border-b border-[#2E2E34] flex items-center justify-between bg-[#232327] rounded-t-xl">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-[#38BDF8]" />
             <span className="font-semibold text-[13px] text-[#ECECEF]">AI 引擎配置（BYOK 直连）</span>
@@ -202,21 +203,16 @@ export function AISettingsModal({
             </div>
 
             {models.length > 0 ? (
-              <select
+              <ModelSelectorPopover
                 value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#141416] border border-[#343844] focus:border-[#38BDF8] outline-none text-[#ECECEF] mono-num text-[12px]"
-              >
-                {!models.some((m) => m.id === model) && model && (
-                  <option value={model}>{model}（当前）</option>
-                )}
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.recommended ? '★ ' : ''}
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+                models={models}
+                accent="cyan"
+                placeholder={DEFAULT_MODELS[provider]}
+                refreshing={loadingModels}
+                fullWidth
+                onChange={setModel}
+                onRefresh={() => void handleFetchModels()}
+              />
             ) : (
               <input
                 type="text"
@@ -248,21 +244,17 @@ export function AISettingsModal({
               <span className="text-[10px] text-[#6E6E78]">留空则自动探测可用 gpt-image 模型</span>
             </div>
             {imageModels.length > 0 ? (
-              <select
+              <ModelSelectorPopover
                 value={imageModel}
-                onChange={(e) => setImageModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#141416] border border-[#343844] focus:border-[#38BDF8] outline-none text-[#ECECEF] mono-num text-[12px]"
-              >
-                {!imageModels.some((m) => m.id === imageModel) && imageModel && (
-                  <option value={imageModel}>{imageModel}（当前）</option>
-                )}
-                {imageModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.recommended ? '★ ' : ''}
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+                models={imageModels}
+                accent="violet"
+                placeholder="自动选择（如 gpt-image-2）"
+                refreshing={loadingModels}
+                placement="up"
+                fullWidth
+                onChange={setImageModel}
+                onRefresh={() => void handleFetchModels()}
+              />
             ) : (
               <input
                 type="text"
@@ -282,7 +274,7 @@ export function AISettingsModal({
           </div>
         </div>
 
-        <div className="px-4 py-3 border-t border-[#2E2E34] bg-[#232327] flex items-center justify-between">
+        <div className="px-4 py-3 border-t border-[#2E2E34] bg-[#232327] rounded-b-xl flex items-center justify-between">
           <button
             type="button"
             onClick={() => {

@@ -41,6 +41,7 @@ import {
 import { AISettingsModal } from './components/AISettingsModal';
 import { ExportModal } from './components/ExportModal';
 import { InspectorPanel } from './components/InspectorPanel';
+import { ModelSelectorPopover } from './components/ModelSelectorPopover';
 import { TimelapseModal } from './components/TimelapseModal';
 import { WebGLCanvas } from './components/WebGLCanvas';
 import { analyzeImageTone, computeAdaptiveSyncedRecipe } from './services/adaptiveBatch';
@@ -1123,37 +1124,29 @@ export default function App() {
           {/* Global Cmd/Ctrl+K Floating Quick AI Bar */}
           {quickAIOpen && (
             <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-3">
-              <div className="p-2 rounded-xl bg-[#1C1E26]/95 border border-[#38BDF8] shadow-2xl backdrop-blur-md flex items-center gap-2">
+              <div className="p-2 rounded-xl bg-[#18191F]/95 border border-[#38BDF8]/70 shadow-2xl backdrop-blur-md flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                <select
+                <ModelSelectorPopover
                   value={aiEditMode === 'pixel_edit' ? aiConfig.imageModel || '' : aiConfig.model}
-                  onChange={(e) =>
+                  models={cachedModels.filter(
+                    (m) =>
+                      m.provider === aiConfig.provider &&
+                      (aiEditMode === 'pixel_edit' ? m.kind === 'image' : m.kind !== 'image'),
+                  )}
+                  accent={aiEditMode === 'pixel_edit' ? 'violet' : 'cyan'}
+                  placeholder={aiEditMode === 'pixel_edit' ? 'auto gpt-image' : '选择模型'}
+                  disabled={!aiConfig.apiKey}
+                  refreshing={refreshingModels}
+                  placement="up"
+                  align="left"
+                  onChange={(modelId) =>
                     handleQuickChangeModel(
                       aiEditMode === 'pixel_edit' ? 'image' : 'chat',
-                      e.target.value,
+                      modelId,
                     )
                   }
-                  className="max-w-[132px] px-1.5 py-1 rounded bg-[#14161D] border border-[#2E3340] text-[10px] text-[#ECECEF] mono-num outline-none shrink-0"
-                >
-                  {(() => {
-                    const isImg = aiEditMode === 'pixel_edit';
-                    const opts = cachedModels.filter(
-                      (m) => m.provider === aiConfig.provider && (isImg ? m.kind === 'image' : m.kind !== 'image'),
-                    );
-                    const cur = isImg ? aiConfig.imageModel || '' : aiConfig.model;
-                    return (
-                      <>
-                        {cur && !opts.some((m) => m.id === cur) && <option value={cur}>{cur}</option>}
-                        {isImg && !cur && <option value="">auto gpt-image</option>}
-                        {opts.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.id}
-                          </option>
-                        ))}
-                      </>
-                    );
-                  })()}
-                </select>
+                  onRefresh={() => void handleRefreshModels()}
+                />
                 <input
                   autoFocus
                   value={quickAIText}
@@ -1176,7 +1169,7 @@ export default function App() {
                     setQuickAIText('');
                     setQuickAIOpen(false);
                   }}
-                  className="px-2.5 py-1 rounded bg-[#38BDF8] text-[#09090B] text-[11px] font-medium shrink-0"
+                  className="px-2.5 py-1 rounded-md bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] text-[11px] font-medium shrink-0 transition"
                 >
                   执行 ↵
                 </button>

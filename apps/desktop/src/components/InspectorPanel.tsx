@@ -12,10 +12,11 @@ import {
   type IrisMask,
   type IrisRecipe,
 } from '@iris/color-engine';
-import { ImagePlus, KeyRound, Loader2, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ImagePlus, KeyRound, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
 import { imageSourceToDataUrl } from '../services/aiConfig';
 import type { AIEditRecord, EditSubTab, RightTab } from '../types/app';
 import { HistogramView } from './HistogramView';
+import { ModelSelectorPopover } from './ModelSelectorPopover';
 import { SliderControl } from './SliderControl';
 import { ToneCurveEditor } from './ToneCurveEditor';
 
@@ -398,59 +399,44 @@ export function InspectorPanel({
                 className="w-full bg-transparent px-2.5 pt-2 pb-1 text-[12px] text-[#ECECEF] placeholder-[#6E6E78] resize-none outline-none leading-relaxed disabled:opacity-60"
               />
 
-              {/* Inline Model Picker Bar inside AI Prompt Box */}
-              <div className="px-2 py-1.5 border-t border-[#22252E] flex items-center gap-1.5">
-                <span className="text-[10px] text-[#6E6E78] shrink-0">
-                  {isImageSelectMode ? '改图模型' : '调色模型'}
-                </span>
-                <select
-                  value={activeSelectedModelId}
-                  disabled={aiLoading || !aiConfig.apiKey}
-                  onChange={(e) =>
-                    onQuickChangeModel(isImageSelectMode ? 'image' : 'chat', e.target.value)
-                  }
-                  className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#1D2028] hover:bg-[#242834] border border-[#2E3340] text-[10px] text-[#ECECEF] mono-num outline-none focus:border-[#38BDF8] disabled:opacity-50"
-                >
-                  {isImageSelectMode && !activeSelectedModelId && (
-                    <option value="">自动探测 gpt-image 模型</option>
-                  )}
-                  {activeSelectedModelId &&
-                    !activeSelectModels.some((m) => m.id === activeSelectedModelId) && (
-                      <option value={activeSelectedModelId}>{activeSelectedModelId}</option>
-                    )}
-                  {activeSelectModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.recommended ? '★ ' : ''}
-                      {m.id}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={refreshingModels || !aiConfig.apiKey}
-                  onClick={onRefreshModels}
-                  title="立即刷新可用模型列表 (/models)"
-                  className="p-1 rounded bg-[#1D2028] hover:bg-[#2A2E3A] border border-[#2E3340] text-[#A0A0AA] hover:text-[#38BDF8] disabled:opacity-40 transition shrink-0"
-                >
-                  <RefreshCw className={`w-3 h-3 ${refreshingModels ? 'animate-spin text-[#38BDF8]' : ''}`} />
-                </button>
-              </div>
+              {/* Single sleek bottom toolbar inside AI prompt box */}
+              <div className="flex items-center justify-between gap-1.5 px-2 pb-2 pt-1.5 border-t border-[#1F212A]">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => refInputRef.current?.click()}
+                    title={refImage ? '更换参考图提色' : '上传参考图提色'}
+                    className={`p-1.5 rounded-md border transition shrink-0 ${
+                      refImage
+                        ? 'bg-[#38BDF8]/15 border-[#38BDF8]/40 text-[#38BDF8]'
+                        : 'bg-[#1C1E25] hover:bg-[#232630] border-[#2D303B] text-[#A0A0AA] hover:text-[#ECECEF]'
+                    }`}
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  </button>
 
-              <div className="flex items-center justify-between px-2 pb-2 pt-1 border-t border-[#1E2028]">
-                <button
-                  type="button"
-                  disabled={aiLoading}
-                  onClick={() => refInputRef.current?.click()}
-                  className="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[10px] text-[#A0A0AA] hover:text-[#ECECEF] flex items-center gap-1 transition"
-                >
-                  <ImagePlus className="w-3 h-3 text-[#38BDF8]" />
-                  <span>{refImage ? '更换参考图' : '参考图提色'}</span>
-                </button>
+                  <ModelSelectorPopover
+                    value={activeSelectedModelId}
+                    models={activeSelectModels}
+                    accent={isImageSelectMode ? 'violet' : 'cyan'}
+                    placeholder={isImageSelectMode ? '自动 gpt-image' : '选择模型'}
+                    disabled={aiLoading || !aiConfig.apiKey}
+                    refreshing={refreshingModels}
+                    placement="down"
+                    align="left"
+                    onChange={(modelId) =>
+                      onQuickChangeModel(isImageSelectMode ? 'image' : 'chat', modelId)
+                    }
+                    onRefresh={onRefreshModels}
+                  />
+                </div>
+
                 <button
                   type="button"
                   disabled={aiLoading || (!aiInput.trim() && !refImage)}
                   onClick={submitAI}
-                  className={`px-3 py-1 rounded disabled:opacity-50 text-[#09090B] text-[11px] font-medium flex items-center gap-1 transition ${
+                  className={`px-2.5 py-1 rounded-md disabled:opacity-45 text-[#09090B] text-[11px] font-medium flex items-center gap-1 shrink-0 transition ${
                     aiEditMode === 'pixel_edit'
                       ? 'bg-[#C084FC] hover:bg-[#A855F7]'
                       : 'bg-[#38BDF8] hover:bg-[#0EA5E9]'
@@ -459,10 +445,10 @@ export function InspectorPanel({
                   {aiLoading && <Loader2 className="w-3 h-3 animate-spin" />}
                   <span>
                     {aiLoading
-                      ? '处理中...'
+                      ? '处理中'
                       : aiEditMode === 'pixel_edit'
-                        ? '执行改图 ↵'
-                        : '执行调图 ↵'}
+                        ? '改图 ↵'
+                        : '执行 ↵'}
                   </span>
                 </button>
               </div>
