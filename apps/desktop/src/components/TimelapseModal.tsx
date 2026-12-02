@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   cloneRecipe,
   createDefaultRecipe,
@@ -8,6 +9,7 @@ import {
 import { CheckCircle2, Film, Loader2, Sparkles, X } from 'lucide-react';
 import { analyzeImageTone } from '../services/adaptiveBatch';
 import { renderPhotoForExport, triggerBlobDownload } from '../services/exporter';
+import { isTauriRuntime } from '../services/photoImport';
 import type { PhotoItem } from '../types/app';
 
 interface TimelapseModalProps {
@@ -161,28 +163,46 @@ export function TimelapseModal({
         encodedFrames.push(canvas.toDataURL('image/jpeg', 0.9));
       }
 
-      // 3. Call local FFmpeg synthesis backend (/api/dev-timelapse)
+      // 3. Call native Tauri Rust FFmpeg command (in packaged .app) or local Vite dev middleware
       setStageText(`调用本机 FFmpeg 编码 ${resolution.toUpperCase()} · ${fps}fps 视频...`);
       setProgressPct(82);
 
-      const res = await fetch('/api/dev-timelapse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: groupName,
-          fps,
-          resolution,
-          codec,
-          frames: encodedFrames,
-        }),
-      });
+      let blob: Blob;
+      if (isTauriRuntime()) {
+        const res = await invoke<{ videoBase64: string; mimeType: string; bytes: number }>(
+          'synthesize_timelapse_frames',
+          {
+            req: {
+              frames: encodedFrames,
+              fps,
+              resolution,
+              codec,
+            },
+          },
+        );
+        const binStr = atob(res.videoBase64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        blob = new Blob([bytes], { type: res.mimeType });
+      } else {
+        const res = await fetch('/api/dev-timelapse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: groupName,
+            fps,
+            resolution,
+            codec,
+            frames: encodedFrames,
+          }),
+        });
 
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw new Error(text || `FFmpeg 合成失败 (${res.status})`);
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          throw new Error(text || `FFmpeg 合成失败 (${res.status})`);
+        }
+        blob = await res.blob();
       }
-
-      const blob = await res.blob();
       const ext = codec === 'prores_mov' ? 'mov' : 'mp4';
       const safeName = groupName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
       const filename = `${safeName}_timelapse_${resolution}_${fps}fps.${ext}`;

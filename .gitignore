@@ -17,8 +17,8 @@ out/
 
 # Rust / Tauri
 target/
-src-tauri/target/
-src-tauri/gen/schemas/
+**/src-tauri/target/
+**/src-tauri/gen/schemas/
 
 # Environment & Secrets (Never commit API keys)
 .env

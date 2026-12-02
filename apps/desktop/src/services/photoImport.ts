@@ -1,10 +1,140 @@
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 import exifr from 'exifr';
-import { createDefaultRecipe } from '@iris/color-engine';
-import type { PhotoGroup, PhotoItem } from '../types/app';
+import { createDefaultRecipe, type IrisRecipe } from '@iris/color-engine';
+import type { FlagState, PhotoGroup, PhotoItem } from '../types/app';
 import { loadPersistedEditsMap } from './storage';
 
 const SUPPORTED_WEB_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif']);
 const RAW_EXTS = new Set(['arw', 'dng', 'cr3', 'cr2', 'nef', 'raf', 'orf', 'rw2']);
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+interface TauriScannedPhoto {
+  id: string;
+  path: string;
+  name: string;
+  ext: string;
+  isRaw: boolean;
+  sizeBytes: number;
+  camera: string;
+  lens: string;
+  focalLength: string;
+  aperture: string;
+  shutter: string;
+  iso: string;
+  capturedAtMs: number;
+  groupId: string;
+  thumbDataUrl: string | null;
+}
+
+interface TauriPersistedEdit {
+  photoId: string;
+  folderPath: string;
+  recipeJson: string;
+  flag: string;
+  stars: number;
+  groupId: string;
+}
+
+/** Native macOS/Desktop zero-copy folder import via Tauri Rust backend (LibRaw/sips + SQLite) */
+export async function importTauriFolder(): Promise<{
+  projectName: string;
+  folderPath: string;
+  groups: PhotoGroup[];
+  photos: PhotoItem[];
+} | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: '选择照片文件夹（零拷贝扫描，不改动原目录）',
+  });
+  if (!selected || Array.isArray(selected)) return null;
+
+  const folderPath = selected;
+  const scanned = await invoke<TauriScannedPhoto[]>('scan_folder', { dirPath: folderPath });
+  if (scanned.length === 0) {
+    return {
+      projectName: folderPath.split(/[\\/]/).pop() || folderPath,
+      folderPath,
+      groups: [{ id: 'all', name: '全部照片' }],
+      photos: [],
+    };
+  }
+
+  let savedById = new Map<string, TauriPersistedEdit>();
+  try {
+    const edits = await invoke<TauriPersistedEdit[]>('get_folder_edits', { folderPath });
+    savedById = new Map(edits.map((e) => [e.photoId, e]));
+  } catch {
+    // ignore first-time folder
+  }
+
+  const groupIds = new Set<string>();
+  const photos: PhotoItem[] = scanned.map((s, idx) => {
+    const hit = savedById.get(s.id);
+    let recipe: IrisRecipe = createDefaultRecipe(`rcp_${s.id}_${idx}`);
+    if (hit?.recipeJson) {
+      try {
+        recipe = JSON.parse(hit.recipeJson) as IrisRecipe;
+      } catch {
+        // fallback to default recipe
+      }
+    }
+    const settingsParts = [s.focalLength, s.aperture, s.shutter, s.iso].filter(Boolean);
+    const groupId = hit?.groupId || s.groupId || 'group_1';
+    groupIds.add(groupId);
+    const flag: FlagState =
+      hit?.flag === 'pick' || hit?.flag === 'reject' ? hit.flag : 'none';
+
+    return {
+      id: s.id,
+      name: s.name,
+      path: s.path,
+      src: s.thumbDataUrl || '',
+      ext: s.ext,
+      isRaw: s.isRaw,
+      camera: s.camera || (s.isRaw ? 'Camera RAW' : 'Camera'),
+      lens: s.lens || '',
+      settings: settingsParts.join(' · ') || `${(s.sizeBytes / 1024 / 1024).toFixed(1)} MB`,
+      capturedAtMs: s.capturedAtMs,
+      groupId,
+      flag,
+      stars: hit?.stars ?? 0,
+      recipe,
+      aiHistory: [],
+    };
+  });
+
+  const folderName = folderPath.split(/[\\/]/).pop() || '本地项目';
+  const groups: PhotoGroup[] = [
+    { id: 'all', name: '全部照片' },
+    ...Array.from(groupIds).map((gid, i) => ({
+      id: gid,
+      name: `场景组 ${i + 1}`,
+    })),
+  ];
+
+  return { projectName: folderName, folderPath, groups, photos };
+}
+
+const hiResPreviewCache = new Map<string, string>();
+
+/** Upgrades a native Tauri photo from 320px thumbnail to cached 2048px JPEG preview */
+export async function loadTauriHiResPreview(filePath: string): Promise<string | null> {
+  if (!isTauriRuntime() || !filePath || filePath.startsWith('demo/')) return null;
+  const cached = hiResPreviewCache.get(filePath);
+  if (cached) return cached;
+  try {
+    const dataUrl = await invoke<string>('decode_preview', { filePath, maxEdge: 2048 });
+    hiResPreviewCache.set(filePath, dataUrl);
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
 
 export function createBuiltinDemoWorkspace(): {
   projectName: string;

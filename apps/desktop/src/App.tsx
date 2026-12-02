@@ -49,7 +49,13 @@ import {
   saveCachedModels,
   summarizeHistogramData,
 } from './services/aiConfig';
-import { createBuiltinDemoWorkspace, importBrowserFiles } from './services/photoImport';
+import {
+  createBuiltinDemoWorkspace,
+  importBrowserFiles,
+  importTauriFolder,
+  isTauriRuntime,
+  loadTauriHiResPreview,
+} from './services/photoImport';
 import { persistPhotoEdit } from './services/storage';
 import type { EditSubTab, FlagState, PhotoGroup, PhotoItem, RightTab, SavedPreset, ViewMode } from './types/app';
 
@@ -446,6 +452,43 @@ export default function App() {
     [handleUpdateRecipe],
   );
 
+  const handleOpenImport = async () => {
+    if (isTauriRuntime()) {
+      try {
+        showToast('正在零拷贝扫描文件夹并解码缩略图...');
+        const res = await importTauriFolder();
+        if (!res) return;
+        if (res.photos.length === 0) {
+          showToast('该文件夹下未检测到支持的 RAW / HEIC / JPG 照片');
+          return;
+        }
+        setProjectName(res.folderPath);
+        setGroups(res.groups);
+        setPhotos(res.photos);
+        setActiveGroupId(res.groups[1]?.id ?? 'all');
+        setActivePhotoId(res.photos[0].id);
+        showToast(`已零拷贝导入 ${res.photos.length} 张照片（${res.groups.length - 1} 个场景组）`);
+      } catch (err) {
+        showToast(err instanceof Error ? `导入失败：${err.message}` : '文件夹导入失败');
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  // In native Tauri app, automatically upgrade selected photo from 320px thumb to 2048px cached preview
+  useEffect(() => {
+    if (!isTauriRuntime() || !activePhoto?.path || activePhoto.path.startsWith('demo/')) return;
+    let alive = true;
+    void loadTauriHiResPreview(activePhoto.path).then((hiRes) => {
+      if (!alive || !hiRes || hiRes === activePhoto.src) return;
+      setPhotos((list) => list.map((p) => (p.id === activePhoto.id ? { ...p, src: hiRes } : p)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activePhoto?.id, activePhoto?.path]);
+
   const handleImportFiles = async (files: FileList | File[]) => {
     const res = await importBrowserFiles(files);
     if (res.photos.length === 0) {
@@ -624,7 +667,7 @@ export default function App() {
           <span className="text-[#3F3F47]">|</span>
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => void handleOpenImport()}
             className="px-2 py-0.5 rounded bg-[#2A2A30] hover:bg-[#34343C] border border-[#3F3F47] text-[11px] flex items-center gap-1.5 text-[#ECECEF] shrink-0 transition"
           >
             <FolderOpen className="w-3.5 h-3.5 text-[#38BDF8]" />

@@ -137,10 +137,10 @@ pub fn decode_cached_preview(path: &Path, max_edge: u32) -> Result<PathBuf, Stri
         }
     }
 
-    // 2. macOS Apple ImageIO via `sips` natively decodes Sony full-lineup .ARW + iPhone .HEIC / ProRAW .DNG
+    // 2. macOS Apple ImageIO via `/usr/bin/sips` natively decodes Sony full-lineup .ARW + iPhone .HEIC / ProRAW .DNG
     #[cfg(target_os = "macos")]
     {
-        let status = Command::new("sips")
+        let status = Command::new("/usr/bin/sips")
             .args([
                 "-Z",
                 &max_edge.to_string(),
