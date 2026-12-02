@@ -2,7 +2,7 @@
 
 **Iris** 是一款面向风光与旅行摄影的跨端 **AI 辅助无损批量调色与延时合成暗房工作台**（Desktop 优先，共享色彩与 AI 核心支持后续独立 iOS 轻修图端）。
 
-> 当前状态：**Stage 1 桌面端暗房工作台与共享 WebGL2 色彩引擎已完成**（支持本地 `npm run dev` 直接体验，含 macOS `sips` 开发期 Sony `.ARW` / iPhone `.HEIC` 实时解码）；下一阶段为 Stage 2（真实 OpenAI / Gemini BYOK 接入、延时 FFmpeg 合成与完整导出弹窗）。
+> 当前状态：**Stage 2 已完成**（已接入真实 OpenAI / Google Gemini BYOK 多模态调色与动态 `/models` 拉取、参考图提色、直方图分位数自适应批量同步、FFmpeg 延时摄影关键帧插值与去闪烁合成，以及含 16-bit TIFF / sRGB & Display P3 / 极简 EXIF 白边水印的完整导出队列）；下一阶段为 Stage 3（独立 iOS 轻量修图端）。
 
 ## 核心亮点
 
@@ -20,16 +20,17 @@
 - [DESIGN.md](./DESIGN.md) — Operate 模式暗房视觉体系、布局解剖与快捷键规范
 - [docs/prototype.html](./docs/prototype.html) — 可直接在浏览器打开体验的高保真交互原型
 
-## 快速开始（Stage 1）
+## 快速开始（Stage 2）
 
 ```bash
 npm install
 npm run dev        # 启动桌面端 WebGL2 暗房工作台 (http://localhost:1420)
-npm run test       # 运行 @iris/color-engine 单元测试
-npm run build      # 类型检查并构建 color-engine 与 desktop 产物
+npm run test       # 运行 @iris/color-engine 与 @iris/ai-orchestrator 单元测试
+npm run build      # 类型检查并构建 color-engine、ai-orchestrator 与 desktop 产物
 ```
 
-- 在 macOS 上运行 `npm run dev` 时，开发中间件会自动调用系统 `sips` 将导入的 Sony `.ARW`、`.DNG`、iPhone `.HEIC` 零拷贝解码为临时预览（不向素材原文件夹写入任何文件）。
+- **BYOK AI 调色**：点击右上角 `API 设置` 填入你自己的 OpenAI（支持自定义 Base URL）或 Google Gemini API Key，点击 `拉取模型列表 (/models)` 即可启用自然语言调色与参考图提色（Key 仅保存在本机，绝不上传第三方服务器）。
+- **零拷贝 RAW/HEIC 解码与延时合成**：在 macOS 上运行 `npm run dev` 时，开发中间件会自动调用系统 `/usr/bin/sips` 解码 Sony 全系 `.ARW`、`.DNG`、iPhone `.HEIC` 到临时缓存，并调用本机 `ffmpeg` 完成 1080p / 4K 延时视频编码（绝不污染原图文件夹）。
 - 如需打包原生桌面端二进制（Tauri v2 Rust 后端已位于 `apps/desktop/src-tauri`），安装 Rust 工具链后运行：
 
 ```bash

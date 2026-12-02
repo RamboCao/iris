@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  requestAIGrade,
+  type AIConfig,
+  type AIModelInfo,
+} from '@iris/ai-orchestrator';
+import {
   applyRecipePatch,
   cloneRecipe,
   createDefaultMask,
@@ -19,8 +24,10 @@ import {
   Columns2,
   Download,
   Eye,
+  Film,
   FolderOpen,
   Grid2x2,
+  KeyRound,
   LayoutPanelLeft,
   RefreshCw,
   SlidersHorizontal,
@@ -28,8 +35,20 @@ import {
   Square,
   SquareSplitHorizontal,
 } from 'lucide-react';
+import { AISettingsModal } from './components/AISettingsModal';
+import { ExportModal } from './components/ExportModal';
 import { InspectorPanel } from './components/InspectorPanel';
+import { TimelapseModal } from './components/TimelapseModal';
 import { WebGLCanvas } from './components/WebGLCanvas';
+import { analyzeImageTone, computeAdaptiveSyncedRecipe } from './services/adaptiveBatch';
+import {
+  imageSourceToDataUrl,
+  loadAIConfig,
+  loadCachedModels,
+  saveAIConfig,
+  saveCachedModels,
+  summarizeHistogramData,
+} from './services/aiConfig';
 import { createBuiltinDemoWorkspace, importBrowserFiles } from './services/photoImport';
 import { persistPhotoEdit } from './services/storage';
 import type { EditSubTab, FlagState, PhotoGroup, PhotoItem, RightTab, SavedPreset, ViewMode } from './types/app';
@@ -145,6 +164,16 @@ export default function App() {
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [batchMode, setBatchMode] = useState<AdaptiveMode>('smart');
   const [batchSyncGeometry, setBatchSyncGeometry] = useState(false);
+  const [batchSyncing, setBatchSyncing] = useState(false);
+
+  const [aiConfig, setAiConfig] = useState<AIConfig>(() => loadAIConfig());
+  const [cachedModels, setCachedModels] = useState<AIModelInfo[]>(() => loadCachedModels());
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [timelapseModalOpen, setTimelapseModalOpen] = useState(false);
 
   const [presetDrawerOpen, setPresetDrawerOpen] = useState(false);
   const [presets, setPresets] = useState<SavedPreset[]>(() => [
@@ -255,8 +284,88 @@ export default function App() {
     [updateActivePhoto],
   );
 
+  const handleSaveAIConfig = useCallback(
+    (next: AIConfig, models: AIModelInfo[]) => {
+      setAiConfig(next);
+      setCachedModels(models);
+      saveAIConfig(next);
+      saveCachedModels(models);
+      setAiError(null);
+      showToast(
+        next.apiKey
+          ? `已保存 ${next.provider === 'gemini' ? 'Gemini' : 'OpenAI'} (${next.model}) BYOK 配置`
+          : '已清除 API Key（将使用离线预览模拟）',
+      );
+    },
+    [showToast],
+  );
+
   const handleRunAI = useCallback(
-    (prompt: string) => {
+    async (prompt: string, referenceDataUrl?: string) => {
+      const targetPhoto = activePhoto;
+      if (!targetPhoto) return;
+
+      setAiError(null);
+
+      // If BYOK API Key is configured, call real OpenAI / Gemini vision orchestrator!
+      if (aiConfig.apiKey.trim()) {
+        setAiLoading(true);
+        try {
+          const previewDataUrl = await imageSourceToDataUrl(targetPhoto.src, 768, 0.82);
+          const result = await requestAIGrade(aiConfig, {
+            prompt,
+            currentRecipe: targetPhoto.recipe,
+            previewDataUrl,
+            referenceDataUrl,
+            histogram: summarizeHistogramData(histogram),
+            history: targetPhoto.aiHistory.slice(0, 4).map((h) => ({
+              prompt: h.prompt,
+              summary: h.summary,
+            })),
+          });
+
+          setPhotos((prevList) =>
+            prevList.map((p) => {
+              if (p.id !== targetPhoto.id) return p;
+              const before = cloneRecipe(p.recipe);
+              const nextRecipe = applyRecipePatch(p.recipe, result.patch);
+              if (nextRecipe.masks.length > p.recipe.masks.length && nextRecipe.masks[0]?.id) {
+                setSelectedMaskId(nextRecipe.masks[0].id);
+              }
+              const updated: PhotoItem = {
+                ...p,
+                recipe: nextRecipe,
+                aiHistory: [
+                  {
+                    id: `ai_${Date.now()}`,
+                    prompt,
+                    summary: result.summary,
+                    explanation: result.explanation,
+                    modelUsed: result.modelUsed,
+                    tokensUsed: result.usage?.totalTokens,
+                    referenceUsed: Boolean(referenceDataUrl),
+                    beforeRecipe: before,
+                    createdAt: Date.now(),
+                  },
+                  ...p.aiHistory,
+                ],
+              };
+              scheduleAutoSave(updated);
+              return updated;
+            }),
+          );
+          showToast(`${result.modelUsed} 调色完成：${result.summary}`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'AI 调色请求失败';
+          setAiError(msg);
+          showToast(`AI 调用失败：${msg.slice(0, 64)}`);
+        } finally {
+          setAiLoading(false);
+        }
+        return;
+      }
+
+      // Offline fallback simulator when no API Key has been configured yet
       updateActivePhoto((p) => {
         const before = cloneRecipe(p.recipe);
         const { patch, summary } = simulateStructuredAIPatch(prompt, p.recipe);
@@ -274,6 +383,8 @@ export default function App() {
               id: `ai_${Date.now()}`,
               prompt,
               summary: summary || `${diffs.length} 项改动`,
+              modelUsed: '本地离线模拟（点击右上角配置 API Key）',
+              referenceUsed: Boolean(referenceDataUrl),
               beforeRecipe: before,
               createdAt: Date.now(),
             },
@@ -281,9 +392,9 @@ export default function App() {
           ],
         };
       });
-      showToast('AI 结构化配方已同步至修改面板与 WebGL2 画布');
+      showToast('离线预览已同步（配置 OpenAI / Gemini Key 可启用真实视觉 AI）');
     },
-    [updateActivePhoto, showToast],
+    [activePhoto, aiConfig, histogram, scheduleAutoSave, updateActivePhoto, showToast],
   );
 
   const handleUndoAI = useCallback(
@@ -358,35 +469,60 @@ export default function App() {
     );
   };
 
-  const executeBatchSync = () => {
-    const srcRecipe = activePhoto.recipe;
-    let count = 0;
-    setPhotos((list) =>
-      list.map((p) => {
-        if (p.flag === 'reject') return p;
-        if (activeGroupId !== 'all' && p.groupId !== activeGroupId) return p;
-        const next = cloneRecipe(srcRecipe);
-        if (!batchSyncGeometry) next.geometry = { ...p.recipe.geometry };
-        if (batchMode === 'smart' && p.id !== activePhoto.id) {
-          // Gentle adaptive EV offset simulation for different lighting within group
-          const hashJitter = ((p.name.charCodeAt(p.name.length - 5) % 5) - 2) * 0.12;
-          next.basic.exposure = Math.max(-2.5, Math.min(2.5, next.basic.exposure + hashJitter));
-        }
-        count++;
-        const updated = { ...p, recipe: next };
-        void persistPhotoEdit({
-          photoId: updated.id,
-          folderPath: projectName,
-          recipe: updated.recipe,
-          flag: updated.flag,
-          stars: updated.stars,
-          groupId: updated.groupId,
-        });
-        return updated;
-      }),
-    );
-    setBatchModalOpen(false);
-    showToast(`已完成本地自适应批量同步（${count} 张 · 自动跳过 X 废片，零 Token 消耗）`);
+  const executeBatchSync = async () => {
+    setBatchSyncing(true);
+    try {
+      const srcPhoto = activePhoto;
+      const srcRecipe = srcPhoto.recipe;
+      const targets = photos.filter(
+        (p) => p.flag !== 'reject' && (activeGroupId === 'all' || p.groupId === activeGroupId),
+      );
+
+      // Compute real local luminance percentiles (P5/P50/P95) & RGB stats for source and targets
+      const srcStats = await analyzeImageTone(srcPhoto.src);
+      const statsById = new Map<string, Awaited<ReturnType<typeof analyzeImageTone>>>();
+      await Promise.all(
+        targets.map(async (p) => {
+          statsById.set(p.id, p.id === srcPhoto.id ? srcStats : await analyzeImageTone(p.src));
+        }),
+      );
+
+      const syncedCount = targets.length;
+      setPhotos((list) =>
+        list.map((p) => {
+          if (p.flag === 'reject') return p;
+          if (activeGroupId !== 'all' && p.groupId !== activeGroupId) return p;
+
+          const targetStats = statsById.get(p.id) ?? srcStats;
+          const { recipe: next } =
+            p.id === srcPhoto.id
+              ? { recipe: cloneRecipe(srcRecipe) }
+              : computeAdaptiveSyncedRecipe(
+                  srcRecipe,
+                  srcStats,
+                  p.recipe,
+                  targetStats,
+                  batchMode,
+                  batchSyncGeometry,
+                );
+
+          const updated = { ...p, recipe: next };
+          void persistPhotoEdit({
+            photoId: updated.id,
+            folderPath: projectName,
+            recipe: updated.recipe,
+            flag: updated.flag,
+            stars: updated.stars,
+            groupId: updated.groupId,
+          });
+          return updated;
+        }),
+      );
+      setBatchModalOpen(false);
+      showToast(`已完成本地直方图自适应批量同步（${syncedCount} 张 · 自动跳过 X 废片，零 Token 消耗）`);
+    } finally {
+      setBatchSyncing(false);
+    }
   };
 
   // Lightroom muscle-memory keyboard shortcuts
@@ -395,6 +531,9 @@ export default function App() {
       if (e.key === 'Escape') {
         setQuickAIOpen(false);
         setBatchModalOpen(false);
+        setAiSettingsOpen(false);
+        setExportModalOpen(false);
+        setTimelapseModalOpen(false);
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -549,8 +688,21 @@ export default function App() {
           })}
         </div>
 
-        {/* Right Peek + Export Presets */}
+        {/* Right Peek + API Settings + Export */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setAiSettingsOpen(true)}
+            title="AI API Key 与模型设置"
+            className={`px-2 py-1 rounded text-[11px] border flex items-center gap-1 transition ${
+              aiConfig.apiKey
+                ? 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8] hover:bg-[#38BDF8]/20'
+                : 'border-[#3F3F47] text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30]'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">{aiConfig.apiKey ? aiConfig.model : 'API 设置'}</span>
+          </button>
           <button
             type="button"
             onMouseDown={() => setIsPeekingOriginal(true)}
@@ -563,14 +715,11 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              downloadTextFile(`${activePhoto.name.replace(/\.[^.]+$/, '')}.cube`, exportCubeLut(activePhoto.recipe, 17));
-              showToast('已导出标准 3D LUT (.cube)');
-            }}
+            onClick={() => setExportModalOpen(true)}
             className="px-2.5 py-1 rounded text-[11px] font-medium bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] flex items-center gap-1 transition"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>导出 LUT</span>
+            <span>导出</span>
           </button>
         </div>
       </header>
@@ -606,7 +755,25 @@ export default function App() {
               >
                 <Sparkles className="w-4 h-4" />
               </button>
+              <button
+                type="button"
+                title="延时摄影合成 (FFmpeg)"
+                onClick={() => setTimelapseModalOpen(true)}
+                className="w-8 h-8 rounded flex items-center justify-center text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30]"
+              >
+                <Film className="w-4 h-4" />
+              </button>
             </div>
+            <button
+              type="button"
+              title="AI API 设置 (OpenAI / Gemini)"
+              onClick={() => setAiSettingsOpen(true)}
+              className={`w-8 h-8 rounded flex items-center justify-center transition ${
+                aiConfig.apiKey ? 'text-[#38BDF8] hover:bg-[#2A2A30]' : 'text-[#A0A0AA] hover:text-[#ECECEF] hover:bg-[#2A2A30]'
+              }`}
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
           </aside>
         )}
 
@@ -876,6 +1043,9 @@ export default function App() {
           <InspectorPanel
             recipe={effectiveRecipe}
             aiHistory={activePhoto.aiHistory}
+            aiConfig={aiConfig}
+            aiLoading={aiLoading}
+            aiError={aiError}
             histogram={histogram}
             rightTab={rightTab}
             editSub={editSub}
@@ -885,7 +1055,8 @@ export default function App() {
             onChangeRightTab={setRightTab}
             onChangeEditSub={setEditSub}
             onUpdateRecipe={handleUpdateRecipe}
-            onRunAI={handleRunAI}
+            onRunAI={(p, ref) => void handleRunAI(p, ref)}
+            onOpenAISettings={() => setAiSettingsOpen(true)}
             onUndoAI={handleUndoAI}
             onPeekAIRound={setPeekRoundRecipe}
             onAddMask={handleAddMask}
@@ -923,14 +1094,24 @@ export default function App() {
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={() => setBatchModalOpen(true)}
-            className="px-3 py-1 rounded text-[11px] font-medium bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] flex items-center gap-1.5 shrink-0 transition"
-          >
-            <RefreshCw className="w-3 h-3" />
-            <span>批量同步本组 ({visiblePhotos.filter((p) => p.flag !== 'reject').length})</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTimelapseModalOpen(true)}
+              className="px-2.5 py-1 rounded text-[11px] font-medium bg-[#2A2A32] hover:bg-[#34343E] border border-[#3F3F47] text-[#ECECEF] flex items-center gap-1.5 transition"
+            >
+              <Film className="w-3 h-3 text-[#38BDF8]" />
+              <span>延时合成</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBatchModalOpen(true)}
+              className="px-3 py-1 rounded text-[11px] font-medium bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>批量同步本组 ({visiblePhotos.filter((p) => p.flag !== 'reject').length})</span>
+            </button>
+          </div>
         </div>
 
         <div className="h-[78px] px-3 py-1.5 flex items-center gap-2 overflow-x-auto bg-[#1A1A1D]">
@@ -1025,14 +1206,45 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={executeBatchSync}
-                className="px-4 py-1.5 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] font-medium"
+                disabled={batchSyncing}
+                onClick={() => void executeBatchSync()}
+                className="px-4 py-1.5 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] disabled:opacity-50 text-[#09090B] font-medium"
               >
-                立即同步
+                {batchSyncing ? '分析直方图同步中...' : '立即同步'}
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* AI BYOK Settings Modal */}
+      {aiSettingsOpen && (
+        <AISettingsModal
+          config={aiConfig}
+          cachedModels={cachedModels}
+          onSave={handleSaveAIConfig}
+          onClose={() => setAiSettingsOpen(false)}
+        />
+      )}
+
+      {/* Full Export Modal (JPEG / PNG / 16-bit TIFF / ICC / EXIF White Border / Presets) */}
+      {exportModalOpen && activePhoto && (
+        <ExportModal
+          activePhoto={activePhoto}
+          groupPhotos={visiblePhotos}
+          onClose={() => setExportModalOpen(false)}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* FFmpeg Timelapse Synthesis Modal */}
+      {timelapseModalOpen && (
+        <TimelapseModal
+          groupName={groups.find((g) => g.id === activeGroupId)?.name ?? projectName}
+          photos={visiblePhotos}
+          onClose={() => setTimelapseModalOpen(false)}
+          onNotify={showToast}
+        />
       )}
 
       {/* Toast */}

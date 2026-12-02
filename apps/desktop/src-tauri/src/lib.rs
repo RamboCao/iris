@@ -1,9 +1,11 @@
 mod raw_decoder;
 mod store;
+mod timelapse;
 
 use raw_decoder::{decode_cached_preview, file_to_data_url, scan_directory, ScannedPhoto};
 use std::path::Path;
 use store::{load_folder_edits, save_photo_edit, PersistedPhotoEdit};
+use timelapse::{synthesize_timelapse_video, TimelapseSynthRequest, TimelapseSynthResult};
 
 #[tauri::command]
 fn scan_folder(dir_path: String) -> Result<Vec<ScannedPhoto>, String> {
@@ -26,6 +28,11 @@ fn get_folder_edits(folder_path: String) -> Result<Vec<PersistedPhotoEdit>, Stri
     load_folder_edits(&folder_path)
 }
 
+#[tauri::command]
+fn synthesize_timelapse(req: TimelapseSynthRequest) -> Result<TimelapseSynthResult, String> {
+    synthesize_timelapse_video(req)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -34,7 +41,8 @@ pub fn run() {
             scan_folder,
             decode_preview,
             persist_photo_edit,
-            get_folder_edits
+            get_folder_edits,
+            synthesize_timelapse
         ])
         .run(tauri::generate_context!())
         .expect("error while running Iris desktop application");

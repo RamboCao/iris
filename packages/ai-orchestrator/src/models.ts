@@ -1,0 +1,137 @@
+import { DEFAULT_BASE_URLS, type AIConfig, type AIModelInfo, type AIProvider } from './types.ts';
+
+function normalizeBaseUrl(provider: AIProvider, baseUrl?: string): string {
+  const raw = (baseUrl || DEFAULT_BASE_URLS[provider]).trim();
+  return raw.replace(/\/+$/, '');
+}
+
+const OPENAI_EXCLUDED_PATTERNS = [
+  /^text-embedding/i,
+  /^embedding/i,
+  /^whisper/i,
+  /^tts/i,
+  /^dall-e/i,
+  /^gpt-image/i,
+  /^omni-moderation/i,
+  /^moderation/i,
+  /^babbage/i,
+  /^davinci/i,
+  /^sora/i,
+  /realtime/i,
+  /audio/i,
+  /transcribe/i,
+  /search-preview/i,
+];
+
+function scoreOpenAIModel(id: string): number {
+  const low = id.toLowerCase();
+  if (low === 'gpt-4.1') return 100;
+  if (low === 'gpt-4o') return 98;
+  if (low === 'gpt-4.1-mini') return 96;
+  if (low === 'gpt-4o-mini') return 95;
+  if (low.startsWith('gpt-5') && !low.includes('nano')) return 94;
+  if (low.startsWith('gpt-5')) return 90;
+  if (low.startsWith('gpt-4.1')) return 88;
+  if (low.startsWith('gpt-4o')) return 86;
+  if (low.startsWith('o4-mini')) return 82;
+  if (low.startsWith('o3')) return 80;
+  if (low.startsWith('gpt-4')) return 70;
+  return 10;
+}
+
+export function filterAndSortOpenAIModels(ids: string[]): AIModelInfo[] {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  const filtered = unique.filter((id) => !OPENAI_EXCLUDED_PATTERNS.some((re) => re.test(id)));
+  const list = filtered.length > 0 ? filtered : unique;
+
+  return list
+    .sort((a, b) => scoreOpenAIModel(b) - scoreOpenAIModel(a) || a.localeCompare(b))
+    .map((id) => ({
+      id,
+      label: id,
+      provider: 'openai' as const,
+      recommended: scoreOpenAIModel(id) >= 90,
+    }));
+}
+
+function scoreGeminiModel(id: string): number {
+  const low = id.toLowerCase();
+  if (low.includes('gemini-2.5-pro')) return 100;
+  if (low.includes('gemini-2.5-flash') && !low.includes('lite')) return 98;
+  if (low.includes('gemini-2.5-flash-lite')) return 92;
+  if (low.includes('gemini-2.0-flash')) return 88;
+  if (low.includes('gemini-1.5-pro')) return 82;
+  if (low.includes('gemini-1.5-flash')) return 78;
+  return 20;
+}
+
+export function filterAndSortGeminiModels(
+  models: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>,
+): AIModelInfo[] {
+  const filtered = models
+    .filter((m) => {
+      if (!m.name) return false;
+      const methods = m.supportedGenerationMethods ?? [];
+      if (methods.length > 0 && !methods.includes('generateContent')) return false;
+      const id = m.name.replace(/^models\//, '');
+      return /gemini/i.test(id) && !/embedding|imagen|veo|aqa/i.test(id);
+    })
+    .map((m) => {
+      const id = (m.name || '').replace(/^models\//, '');
+      return {
+        id,
+        label: m.displayName ? `${m.displayName} (${id})` : id,
+        provider: 'gemini' as const,
+        recommended: scoreGeminiModel(id) >= 90,
+      };
+    });
+
+  return filtered.sort((a, b) => scoreGeminiModel(b.id) - scoreGeminiModel(a.id) || a.id.localeCompare(b.id));
+}
+
+export async function fetchAvailableModels(
+  config: Pick<AIConfig, 'provider' | 'apiKey' | 'baseUrl'>,
+  signal?: AbortSignal,
+): Promise<AIModelInfo[]> {
+  const apiKey = config.apiKey.trim();
+  if (!apiKey) {
+    throw new Error('请先输入 API Key');
+  }
+  const baseUrl = normalizeBaseUrl(config.provider, config.baseUrl);
+
+  if (config.provider === 'openai') {
+    const res = await fetch(`${baseUrl}/models`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`OpenAI /models 请求失败 (${res.status}): ${errText.slice(0, 180)}`);
+    }
+    const json = (await res.json()) as { data?: Array<{ id?: string }> };
+    const ids = (json.data ?? []).map((item) => item.id || '').filter(Boolean);
+    if (ids.length === 0) {
+      throw new Error('接口返回的模型列表为空');
+    }
+    return filterAndSortOpenAIModels(ids);
+  }
+
+  // Google Gemini v1beta/models
+  const url = `${baseUrl}/models?key=${encodeURIComponent(apiKey)}&pageSize=100`;
+  const res = await fetch(url, { method: 'GET', signal });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Gemini /models 请求失败 (${res.status}): ${errText.slice(0, 180)}`);
+  }
+  const json = (await res.json()) as {
+    models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>;
+  };
+  const models = filterAndSortGeminiModels(json.models ?? []);
+  if (models.length === 0) {
+    throw new Error('未检测到支持 generateContent 的 Gemini 模型');
+  }
+  return models;
+}

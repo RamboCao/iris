@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { AIConfig } from '@iris/ai-orchestrator';
 import {
   DEFAULT_CURVE,
   HSL_COLOR_IDS,
@@ -11,7 +12,8 @@ import {
   type IrisMask,
   type IrisRecipe,
 } from '@iris/color-engine';
-import { Sparkles, RotateCcw } from 'lucide-react';
+import { ImagePlus, KeyRound, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
+import { imageSourceToDataUrl } from '../services/aiConfig';
 import type { AIEditRecord, EditSubTab, RightTab } from '../types/app';
 import { HistogramView } from './HistogramView';
 import { SliderControl } from './SliderControl';
@@ -31,6 +33,9 @@ const HSL_META: Record<HslColorId, { name: string; short: string; color: string 
 interface InspectorPanelProps {
   recipe: IrisRecipe;
   aiHistory: AIEditRecord[];
+  aiConfig: AIConfig;
+  aiLoading: boolean;
+  aiError: string | null;
   histogram: HistogramData | null;
   rightTab: RightTab;
   editSub: EditSubTab;
@@ -40,7 +45,8 @@ interface InspectorPanelProps {
   onChangeRightTab: (tab: RightTab) => void;
   onChangeEditSub: (sub: EditSubTab) => void;
   onUpdateRecipe: (updater: (prev: IrisRecipe) => IrisRecipe) => void;
-  onRunAI: (prompt: string) => void;
+  onRunAI: (prompt: string, referenceDataUrl?: string) => void;
+  onOpenAISettings: () => void;
   onUndoAI: (index: number) => void;
   onPeekAIRound: (recipe: IrisRecipe | null) => void;
   onAddMask: (type: IrisMask['type']) => void;
@@ -52,6 +58,9 @@ interface InspectorPanelProps {
 export function InspectorPanel({
   recipe,
   aiHistory,
+  aiConfig,
+  aiLoading,
+  aiError,
   histogram,
   rightTab,
   editSub,
@@ -62,6 +71,7 @@ export function InspectorPanel({
   onChangeEditSub,
   onUpdateRecipe,
   onRunAI,
+  onOpenAISettings,
   onUndoAI,
   onPeekAIRound,
   onAddMask,
@@ -70,7 +80,9 @@ export function InspectorPanel({
   onToggleMaskHandle,
 }: InspectorPanelProps) {
   const [aiInput, setAiInput] = useState('');
+  const [refImage, setRefImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [hslChannel, setHslChannel] = useState<HslColorId>('blue');
+  const refInputRef = useRef<HTMLInputElement>(null);
 
   const beforeAI = aiHistory[0]?.beforeRecipe ?? null;
   const latestDiffs = beforeAI ? diffRecipes(beforeAI, recipe) : [];
@@ -115,10 +127,20 @@ export function InspectorPanel({
     recipe.masks.find((m) => m.id === selectedMaskId) ?? recipe.masks[0] ?? null;
 
   const submitAI = () => {
+    if (aiLoading) return;
     const trimmed = aiInput.trim();
-    if (!trimmed) return;
-    onRunAI(trimmed);
+    if (!trimmed && !refImage) return;
+    onRunAI(trimmed || '提取参考图的影调与色彩氛围并应用到当前照片', refImage?.dataUrl);
     setAiInput('');
+  };
+
+  const handlePickRefImage = async (file: File) => {
+    try {
+      const dataUrl = await imageSourceToDataUrl(file, 768, 0.82);
+      setRefImage({ name: file.name, dataUrl });
+    } catch {
+      // ignore invalid reference file
+    }
   };
 
   const revertPath = (path: string) => {
@@ -202,20 +224,66 @@ export function InspectorPanel({
         {/* ================= TAB 1: AI ================= */}
         {rightTab === 'ai' && (
           <div className="p-3 space-y-3">
-            <div className="flex items-center justify-between">
+            <input
+              ref={refInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handlePickRefImage(file);
+                e.target.value = '';
+              }}
+            />
+
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-semibold text-[#ECECEF]">
                 <Sparkles className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>自然语言调图</span>
+                <span>自然语言与参考图调色</span>
               </div>
-              <span className="mono-num text-[10px] px-1.5 py-0.5 rounded bg-[#23262E] text-[#A0A0AA] border border-[#2E3340]">
-                Stage 1 本地预览引擎
-              </span>
+              <button
+                type="button"
+                onClick={onOpenAISettings}
+                title="配置 OpenAI / Gemini BYOK API Key 与模型"
+                className={`mono-num text-[10px] px-1.5 py-0.5 rounded border flex items-center gap-1 transition max-w-[148px] truncate ${
+                  aiConfig.apiKey
+                    ? 'bg-[#38BDF8]/10 text-[#38BDF8] border-[#38BDF8]/40 hover:bg-[#38BDF8]/20'
+                    : 'bg-[#23262E] text-[#A0A0AA] border-[#2E3340] hover:text-[#ECECEF]'
+                }`}
+              >
+                <KeyRound className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate">
+                  {aiConfig.apiKey
+                    ? `${aiConfig.provider === 'gemini' ? 'Gemini' : 'OpenAI'} · ${aiConfig.model}`
+                    : '配置 API Key'}
+                </span>
+              </button>
             </div>
 
             <div className="rounded-lg border border-[#343844] focus-within:border-[#38BDF8] bg-[#141519] transition">
+              {refImage && (
+                <div className="px-2.5 pt-2 flex items-center gap-2">
+                  <div className="relative w-10 h-10 rounded overflow-hidden border border-[#38BDF8]/50 shrink-0">
+                    <img src={refImage.dataUrl} alt={refImage.name} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] text-[#38BDF8]">参考图提色模式已挂载</div>
+                    <div className="text-[10px] text-[#A0A0AA] truncate mono-num">{refImage.name}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRefImage(null)}
+                    className="p-1 rounded text-[#6E6E78] hover:text-[#ECECEF] hover:bg-[#23262E]"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
               <textarea
                 rows={3}
                 value={aiInput}
+                disabled={aiLoading}
                 onChange={(e) => setAiInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -223,19 +291,40 @@ export function InspectorPanel({
                     submitAI();
                   }
                 }}
-                placeholder="输入指令（Stage 2 将直连你的 OpenAI / Gemini API），如：给远山加一个控制点去雾、去掉黄紫杂色、拉 S 曲线..."
-                className="w-full bg-transparent px-2.5 pt-2 pb-1 text-[12px] text-[#ECECEF] placeholder-[#6E6E78] resize-none outline-none leading-relaxed"
+                placeholder={
+                  aiConfig.apiKey
+                    ? '描述你想要的画面效果，如：给远山加个控制点局部去雾、压低高光、蓝原色偏青...'
+                    : '输入调图指令（点击右上角「配置 API Key」即可直连你的 OpenAI / Gemini 模型）...'
+                }
+                className="w-full bg-transparent px-2.5 pt-2 pb-1 text-[12px] text-[#ECECEF] placeholder-[#6E6E78] resize-none outline-none leading-relaxed disabled:opacity-60"
               />
-              <div className="flex items-center justify-end px-2 pb-2 pt-1">
+              <div className="flex items-center justify-between px-2 pb-2 pt-1">
                 <button
                   type="button"
-                  onClick={submitAI}
-                  className="px-3 py-1 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#09090B] text-[11px] font-medium transition"
+                  disabled={aiLoading}
+                  onClick={() => refInputRef.current?.click()}
+                  className="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[10px] text-[#A0A0AA] hover:text-[#ECECEF] flex items-center gap-1 transition"
                 >
-                  执行调图 ↵
+                  <ImagePlus className="w-3 h-3 text-[#38BDF8]" />
+                  <span>{refImage ? '更换参考图' : '参考图提色'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={aiLoading || (!aiInput.trim() && !refImage)}
+                  onClick={submitAI}
+                  className="px-3 py-1 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] disabled:opacity-50 text-[#09090B] text-[11px] font-medium flex items-center gap-1 transition"
+                >
+                  {aiLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>{aiLoading ? 'AI 调色中...' : '执行调图 ↵'}</span>
                 </button>
               </div>
             </div>
+
+            {aiError && (
+              <div className="px-2.5 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/30 text-[11px] text-[#F87171] break-words">
+                {aiError}
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <div className="text-[10px] text-[#6E6E78]">独立维度快捷指令：</div>
@@ -249,8 +338,9 @@ export function InspectorPanel({
                   <button
                     key={item.label}
                     type="button"
-                    onClick={() => onRunAI(item.prompt)}
-                    className="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] transition"
+                    disabled={aiLoading}
+                    onClick={() => onRunAI(item.prompt, refImage?.dataUrl)}
+                    className="px-2 py-1 rounded bg-[#23262E] hover:bg-[#2D313B] disabled:opacity-50 text-[11px] text-[#A0A0AA] hover:text-[#ECECEF] transition"
                   >
                     {item.label}
                   </button>
@@ -314,9 +404,25 @@ export function InspectorPanel({
                     key={rec.id}
                     className="px-2.5 py-1.5 rounded-lg bg-[#141519] border border-[#2A2D36] flex items-center justify-between gap-2 text-[10px]"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[#ECECEF] truncate">“{rec.prompt}”</div>
-                      <div className="text-[#6E6E78] truncate mono-num">{rec.summary}</div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-[#ECECEF] truncate flex items-center gap-1">
+                        {rec.referenceUsed && (
+                          <span className="px-1 rounded bg-[#38BDF8]/15 text-[#38BDF8] text-[9px] shrink-0">
+                            参考图
+                          </span>
+                        )}
+                        <span className="truncate">“{rec.prompt}”</span>
+                      </div>
+                      <div className="text-[#A0A0AA] truncate mono-num">{rec.summary}</div>
+                      {rec.explanation && rec.explanation !== rec.summary && (
+                        <div className="text-[#6E6E78] line-clamp-2 leading-snug">{rec.explanation}</div>
+                      )}
+                      {rec.modelUsed && (
+                        <div className="text-[9px] text-[#6E6E78] mono-num">
+                          {rec.modelUsed}
+                          {rec.tokensUsed ? ` · ${rec.tokensUsed} tok` : ''}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"

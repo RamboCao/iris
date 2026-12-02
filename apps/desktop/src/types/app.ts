@@ -9,6 +9,10 @@ export interface AIEditRecord {
   id: string;
   prompt: string;
   summary: string;
+  explanation?: string;
+  modelUsed?: string;
+  tokensUsed?: number;
+  referenceUsed?: boolean;
   beforeRecipe: IrisRecipe;
   createdAt: number;
 }
