@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   detectAIEditIntent,
+  fetchAvailableImageModels,
+  fetchAvailableModels,
   requestAIGrade,
   requestAIImageEdit,
   type AIConfig,
@@ -108,6 +110,7 @@ export default function App() {
   const [aiConfig, setAiConfig] = useState<AIConfig>(() => loadAIConfig());
   const [aiEditMode, setAiEditMode] = useState<AIEditMode>('auto');
   const [cachedModels, setCachedModels] = useState<AIModelInfo[]>(() => loadCachedModels());
+  const [refreshingModels, setRefreshingModels] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiStatusText, setAiStatusText] = useState('');
@@ -235,11 +238,79 @@ export default function App() {
       showToast(
         next.apiKey
           ? `已保存 ${next.provider === 'gemini' ? 'Gemini' : 'OpenAI'} (${next.model}) BYOK 配置`
-          : '已清除 API Key（将使用离线预览模拟）',
+          : '已清除 API Key',
       );
     },
     [showToast],
   );
+
+  const handleQuickChangeModel = useCallback(
+    (kind: 'chat' | 'image', modelId: string) => {
+      setAiConfig((prev) => {
+        const next: AIConfig =
+          kind === 'image' ? { ...prev, imageModel: modelId } : { ...prev, model: modelId };
+        saveAIConfig(next);
+        return next;
+      });
+      showToast(`已切换${kind === 'image' ? '改图' : '调色'}模型：${modelId || '自动探测'}`);
+    },
+    [showToast],
+  );
+
+  const handleRefreshModels = useCallback(async () => {
+    if (!aiConfig.apiKey.trim()) {
+      setAiSettingsOpen(true);
+      return;
+    }
+    setRefreshingModels(true);
+    try {
+      const cfg = {
+        provider: aiConfig.provider,
+        apiKey: aiConfig.apiKey.trim(),
+        baseUrl: aiConfig.baseUrl,
+      };
+      const [chatList, imgList] = await Promise.all([
+        fetchAvailableModels(cfg, undefined, irisHttpTransport),
+        fetchAvailableImageModels(cfg, undefined, irisHttpTransport).catch(() => []),
+      ]);
+      setCachedModels((prev) => {
+        const merged = [
+          ...prev.filter((m) => m.provider !== aiConfig.provider),
+          ...chatList,
+          ...imgList,
+        ];
+        saveCachedModels(merged);
+        return merged;
+      });
+      if (imgList.length > 0 && !aiConfig.imageModel) {
+        setAiConfig((prev) => {
+          const next = { ...prev, imageModel: imgList[0].id };
+          saveAIConfig(next);
+          return next;
+        });
+      }
+      showToast(`已刷新 ${chatList.length} 个调色模型 + ${imgList.length} 个创意改图模型`);
+    } catch (err) {
+      showToast(err instanceof Error ? `拉取模型失败：${err.message.slice(0, 60)}` : '拉取模型失败');
+    } finally {
+      setRefreshingModels(false);
+    }
+  }, [aiConfig, showToast]);
+
+  // Automatically populate model dropdown once on startup when an API Key is already saved
+  useEffect(() => {
+    if (!aiConfig.apiKey.trim()) return;
+    const hasProviderChat = cachedModels.some(
+      (m) => m.provider === aiConfig.provider && m.kind !== 'image',
+    );
+    const hasProviderImg = cachedModels.some(
+      (m) => m.provider === aiConfig.provider && m.kind === 'image',
+    );
+    if (!hasProviderChat || !hasProviderImg) {
+      void handleRefreshModels();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiConfig.provider, aiConfig.apiKey]);
 
   const handleRunAI = useCallback(
     async (prompt: string, referenceDataUrl?: string) => {
@@ -1051,9 +1122,38 @@ export default function App() {
 
           {/* Global Cmd/Ctrl+K Floating Quick AI Bar */}
           {quickAIOpen && (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-3">
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-3">
               <div className="p-2 rounded-xl bg-[#1C1E26]/95 border border-[#38BDF8] shadow-2xl backdrop-blur-md flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <select
+                  value={aiEditMode === 'pixel_edit' ? aiConfig.imageModel || '' : aiConfig.model}
+                  onChange={(e) =>
+                    handleQuickChangeModel(
+                      aiEditMode === 'pixel_edit' ? 'image' : 'chat',
+                      e.target.value,
+                    )
+                  }
+                  className="max-w-[132px] px-1.5 py-1 rounded bg-[#14161D] border border-[#2E3340] text-[10px] text-[#ECECEF] mono-num outline-none shrink-0"
+                >
+                  {(() => {
+                    const isImg = aiEditMode === 'pixel_edit';
+                    const opts = cachedModels.filter(
+                      (m) => m.provider === aiConfig.provider && (isImg ? m.kind === 'image' : m.kind !== 'image'),
+                    );
+                    const cur = isImg ? aiConfig.imageModel || '' : aiConfig.model;
+                    return (
+                      <>
+                        {cur && !opts.some((m) => m.id === cur) && <option value={cur}>{cur}</option>}
+                        {isImg && !cur && <option value="">auto gpt-image</option>}
+                        {opts.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.id}
+                          </option>
+                        ))}
+                      </>
+                    );
+                  })()}
+                </select>
                 <input
                   autoFocus
                   value={quickAIText}
@@ -1065,18 +1165,18 @@ export default function App() {
                       setQuickAIOpen(false);
                     }
                   }}
-                  placeholder="任意页面快捷 AI 调图（如：在远山放个控制点去雾 / 拉 S 曲线 / 剔除黄紫杂色）..."
-                  className="flex-1 bg-transparent text-xs text-[#ECECEF] placeholder-[#6E6E78] outline-none"
+                  placeholder="任意页面快捷 AI（如：远山控制点去雾 / 前景放只小猫 / 蓝原色青橙）..."
+                  className="flex-1 min-w-0 bg-transparent text-xs text-[#ECECEF] placeholder-[#6E6E78] outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => {
                     if (!quickAIText.trim()) return;
-                    handleRunAI(quickAIText.trim());
+                    void handleRunAI(quickAIText.trim());
                     setQuickAIText('');
                     setQuickAIOpen(false);
                   }}
-                  className="px-2.5 py-1 rounded bg-[#38BDF8] text-[#09090B] text-[11px] font-medium"
+                  className="px-2.5 py-1 rounded bg-[#38BDF8] text-[#09090B] text-[11px] font-medium shrink-0"
                 >
                   执行 ↵
                 </button>
@@ -1090,6 +1190,8 @@ export default function App() {
             recipe={effectiveRecipe}
             aiHistory={activePhoto.aiHistory}
             aiConfig={aiConfig}
+            cachedModels={cachedModels}
+            refreshingModels={refreshingModels}
             aiEditMode={aiEditMode}
             hasPixelEdit={Boolean(activePhoto.originalSrc && activePhoto.originalSrc !== activePhoto.src)}
             aiLoading={aiLoading}
@@ -1103,6 +1205,8 @@ export default function App() {
             onChangeRightTab={setRightTab}
             onChangeEditSub={setEditSub}
             onChangeAIEditMode={setAiEditMode}
+            onQuickChangeModel={handleQuickChangeModel}
+            onRefreshModels={() => void handleRefreshModels()}
             onResetPixelEdit={handleResetPixelEdit}
             onUpdateRecipe={handleUpdateRecipe}
             onRunAI={(p, ref) => void handleRunAI(p, ref)}

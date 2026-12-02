@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { AIConfig, AIEditMode } from '@iris/ai-orchestrator';
+import type { AIConfig, AIEditMode, AIModelInfo } from '@iris/ai-orchestrator';
 import {
   DEFAULT_CURVE,
   HSL_COLOR_IDS,
@@ -12,7 +12,7 @@ import {
   type IrisMask,
   type IrisRecipe,
 } from '@iris/color-engine';
-import { ImagePlus, KeyRound, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ImagePlus, KeyRound, Loader2, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react';
 import { imageSourceToDataUrl } from '../services/aiConfig';
 import type { AIEditRecord, EditSubTab, RightTab } from '../types/app';
 import { HistogramView } from './HistogramView';
@@ -34,6 +34,8 @@ interface InspectorPanelProps {
   recipe: IrisRecipe;
   aiHistory: AIEditRecord[];
   aiConfig: AIConfig;
+  cachedModels: AIModelInfo[];
+  refreshingModels: boolean;
   aiEditMode: AIEditMode;
   hasPixelEdit: boolean;
   aiLoading: boolean;
@@ -47,6 +49,8 @@ interface InspectorPanelProps {
   onChangeRightTab: (tab: RightTab) => void;
   onChangeEditSub: (sub: EditSubTab) => void;
   onChangeAIEditMode: (mode: AIEditMode) => void;
+  onQuickChangeModel: (kind: 'chat' | 'image', modelId: string) => void;
+  onRefreshModels: () => void;
   onResetPixelEdit: () => void;
   onUpdateRecipe: (updater: (prev: IrisRecipe) => IrisRecipe) => void;
   onRunAI: (prompt: string, referenceDataUrl?: string) => void;
@@ -63,6 +67,8 @@ export function InspectorPanel({
   recipe,
   aiHistory,
   aiConfig,
+  cachedModels,
+  refreshingModels,
   aiEditMode,
   hasPixelEdit,
   aiLoading,
@@ -76,6 +82,8 @@ export function InspectorPanel({
   onChangeRightTab,
   onChangeEditSub,
   onChangeAIEditMode,
+  onQuickChangeModel,
+  onRefreshModels,
   onResetPixelEdit,
   onUpdateRecipe,
   onRunAI,
@@ -91,6 +99,18 @@ export function InspectorPanel({
   const [refImage, setRefImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [hslChannel, setHslChannel] = useState<HslColorId>('blue');
   const refInputRef = useRef<HTMLInputElement>(null);
+
+  const chatModelOptions = cachedModels.filter(
+    (m) => m.provider === aiConfig.provider && m.kind !== 'image',
+  );
+  const imageModelOptions = cachedModels.filter(
+    (m) => m.provider === aiConfig.provider && m.kind === 'image',
+  );
+  const isImageSelectMode = aiEditMode === 'pixel_edit';
+  const activeSelectModels = isImageSelectMode ? imageModelOptions : chatModelOptions;
+  const activeSelectedModelId = isImageSelectMode
+    ? aiConfig.imageModel || imageModelOptions[0]?.id || ''
+    : aiConfig.model;
 
   const beforeAI = aiHistory[0]?.beforeRecipe ?? null;
   const latestDiffs = beforeAI ? diffRecipes(beforeAI, recipe) : [];
@@ -370,12 +390,53 @@ export function InspectorPanel({
                 }}
                 placeholder={
                   aiConfig.apiKey
-                    ? '描述你想要的画面效果，如：给远山加个控制点局部去雾、压低高光、蓝原色偏青...'
+                    ? aiEditMode === 'pixel_edit'
+                      ? '描述你想增删或替换的内容，如：在前景草地上放一只可爱的橘色小猫、消除右下角路人...'
+                      : '描述你想调的效果或改图内容，如：远山控制点去雾、放一只小猫、蓝原色偏青...'
                     : '请先点击上方「配置 API Key」填入你的 OpenAI / Gemini Key...'
                 }
                 className="w-full bg-transparent px-2.5 pt-2 pb-1 text-[12px] text-[#ECECEF] placeholder-[#6E6E78] resize-none outline-none leading-relaxed disabled:opacity-60"
               />
-              <div className="flex items-center justify-between px-2 pb-2 pt-1">
+
+              {/* Inline Model Picker Bar inside AI Prompt Box */}
+              <div className="px-2 py-1.5 border-t border-[#22252E] flex items-center gap-1.5">
+                <span className="text-[10px] text-[#6E6E78] shrink-0">
+                  {isImageSelectMode ? '改图模型' : '调色模型'}
+                </span>
+                <select
+                  value={activeSelectedModelId}
+                  disabled={aiLoading || !aiConfig.apiKey}
+                  onChange={(e) =>
+                    onQuickChangeModel(isImageSelectMode ? 'image' : 'chat', e.target.value)
+                  }
+                  className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#1D2028] hover:bg-[#242834] border border-[#2E3340] text-[10px] text-[#ECECEF] mono-num outline-none focus:border-[#38BDF8] disabled:opacity-50"
+                >
+                  {isImageSelectMode && !activeSelectedModelId && (
+                    <option value="">自动探测 gpt-image 模型</option>
+                  )}
+                  {activeSelectedModelId &&
+                    !activeSelectModels.some((m) => m.id === activeSelectedModelId) && (
+                      <option value={activeSelectedModelId}>{activeSelectedModelId}</option>
+                    )}
+                  {activeSelectModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.recommended ? '★ ' : ''}
+                      {m.id}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={refreshingModels || !aiConfig.apiKey}
+                  onClick={onRefreshModels}
+                  title="立即刷新可用模型列表 (/models)"
+                  className="p-1 rounded bg-[#1D2028] hover:bg-[#2A2E3A] border border-[#2E3340] text-[#A0A0AA] hover:text-[#38BDF8] disabled:opacity-40 transition shrink-0"
+                >
+                  <RefreshCw className={`w-3 h-3 ${refreshingModels ? 'animate-spin text-[#38BDF8]' : ''}`} />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between px-2 pb-2 pt-1 border-t border-[#1E2028]">
                 <button
                   type="button"
                   disabled={aiLoading}
@@ -389,10 +450,20 @@ export function InspectorPanel({
                   type="button"
                   disabled={aiLoading || (!aiInput.trim() && !refImage)}
                   onClick={submitAI}
-                  className="px-3 py-1 rounded bg-[#38BDF8] hover:bg-[#0EA5E9] disabled:opacity-50 text-[#09090B] text-[11px] font-medium flex items-center gap-1 transition"
+                  className={`px-3 py-1 rounded disabled:opacity-50 text-[#09090B] text-[11px] font-medium flex items-center gap-1 transition ${
+                    aiEditMode === 'pixel_edit'
+                      ? 'bg-[#C084FC] hover:bg-[#A855F7]'
+                      : 'bg-[#38BDF8] hover:bg-[#0EA5E9]'
+                  }`}
                 >
                   {aiLoading && <Loader2 className="w-3 h-3 animate-spin" />}
-                  <span>{aiLoading ? 'AI 调色中...' : '执行调图 ↵'}</span>
+                  <span>
+                    {aiLoading
+                      ? '处理中...'
+                      : aiEditMode === 'pixel_edit'
+                        ? '执行改图 ↵'
+                        : '执行调图 ↵'}
+                  </span>
                 </button>
               </div>
             </div>
