@@ -8,6 +8,7 @@ import {
   type AIProvider,
 } from '@iris/ai-orchestrator';
 import { CheckCircle2, KeyRound, Loader2, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { irisHttpTransport } from '../services/aiConfig';
 
 interface AISettingsModalProps {
   config: AIConfig;
@@ -50,7 +51,11 @@ export function AISettingsModal({
     setStatusMsg(null);
     const t0 = performance.now();
     try {
-      const list = await fetchAvailableModels({ provider, apiKey: apiKey.trim(), baseUrl: baseUrl.trim() });
+      const list = await fetchAvailableModels(
+        { provider, apiKey: apiKey.trim(), baseUrl: baseUrl.trim() },
+        undefined,
+        irisHttpTransport,
+      );
       const ms = Math.round(performance.now() - t0);
       setModels(list);
       if (list.length > 0 && !list.some((m) => m.id === model)) {

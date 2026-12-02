@@ -330,14 +330,44 @@ export function diffRecipes(before: IrisRecipe, after: IrisRecipe): RecipeDiffIt
   check('basic.contrast', '对比度', 'edit', 'light', before.basic.contrast, after.basic.contrast, (v) => fmtSigned(v));
   check('basic.highlights', '高光', 'edit', 'light', before.basic.highlights, after.basic.highlights, (v) => fmtSigned(v));
   check('basic.shadows', '阴影', 'edit', 'light', before.basic.shadows, after.basic.shadows, (v) => fmtSigned(v));
+  check('basic.whites', '白色色阶', 'edit', 'light', before.basic.whites, after.basic.whites, (v) => fmtSigned(v));
+  check('basic.blacks', '黑色色阶', 'edit', 'light', before.basic.blacks, after.basic.blacks, (v) => fmtSigned(v));
   check('presence.dehaze', '全局去雾', 'edit', 'light', before.presence.dehaze, after.presence.dehaze, (v) => fmtSigned(v));
+  check('presence.clarity', '清晰度', 'edit', 'light', before.presence.clarity, after.presence.clarity, (v) => fmtSigned(v));
   check('presence.vignette', '暗角', 'edit', 'light', before.presence.vignette, after.presence.vignette, (v) => `${Math.round(v)}`);
   check('presence.detail.sharpening', '锐化', 'edit', 'light', before.presence.detail.sharpening, after.presence.detail.sharpening, (v) => `${Math.round(v)}`);
   check('presence.detail.lumaDenoise', '亮度降噪', 'edit', 'light', before.presence.detail.lumaDenoise, after.presence.detail.lumaDenoise, (v) => `${Math.round(v)}`);
+  check('presence.detail.colorDenoise', '色彩降噪', 'edit', 'light', before.presence.detail.colorDenoise, after.presence.detail.colorDenoise, (v) => `${Math.round(v)}`);
 
   check('whiteBalance.tempShift', '色温', 'edit', 'color', before.whiteBalance.tempShift, after.whiteBalance.tempShift, (v) => `${Math.round(5500 + v * 45)}K`);
   check('whiteBalance.tintShift', '色调', 'edit', 'color', before.whiteBalance.tintShift, after.whiteBalance.tintShift, (v) => fmtSigned(v));
   check('color.vibrance', '自然饱和度', 'edit', 'color', before.color.vibrance, after.color.vibrance, (v) => fmtSigned(v));
+  check('color.saturation', '饱和度', 'edit', 'color', before.color.saturation, after.color.saturation, (v) => fmtSigned(v));
+
+  const hslNames: Record<HslColorId, string> = {
+    red: '红',
+    orange: '橙',
+    yellow: '黄',
+    green: '绿',
+    aqua: '青',
+    blue: '蓝',
+    purple: '紫',
+    magenta: '品红',
+  };
+  for (const ch of HSL_COLOR_IDS) {
+    const a = before.color.hsl[ch];
+    const b = after.color.hsl[ch];
+    if (Math.abs(a.h - b.h) > 0.5 || Math.abs(a.s - b.s) > 0.5 || Math.abs(a.l - b.l) > 0.5) {
+      items.push({
+        path: `color.hsl.${ch}`,
+        label: `HSL ${hslNames[ch]}色`,
+        tab: 'edit',
+        sub: 'color',
+        beforeText: `${Math.round(a.h)}/${Math.round(a.s)}/${Math.round(a.l)}`,
+        afterText: `${Math.round(b.h)}/${Math.round(b.s)}/${Math.round(b.l)}`,
+      });
+    }
+  }
 
   check('color.calibration.shadowTint', '阴影色调', 'edit', 'cal', before.color.calibration.shadowTint, after.color.calibration.shadowTint, (v) => fmtSigned(v));
   check('color.calibration.redPrimary.h', '红原色色相', 'edit', 'cal', before.color.calibration.redPrimary.h, after.color.calibration.redPrimary.h, (v) => fmtSigned(v));

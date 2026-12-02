@@ -151,13 +151,24 @@ export function InspectorPanel({
       if (path === 'basic.contrast') next.basic.contrast = beforeAI.basic.contrast;
       if (path === 'basic.highlights') next.basic.highlights = beforeAI.basic.highlights;
       if (path === 'basic.shadows') next.basic.shadows = beforeAI.basic.shadows;
+      if (path === 'basic.whites') next.basic.whites = beforeAI.basic.whites;
+      if (path === 'basic.blacks') next.basic.blacks = beforeAI.basic.blacks;
       if (path === 'presence.dehaze') next.presence.dehaze = beforeAI.presence.dehaze;
+      if (path === 'presence.clarity') next.presence.clarity = beforeAI.presence.clarity;
       if (path === 'presence.vignette') next.presence.vignette = beforeAI.presence.vignette;
       if (path === 'presence.detail.sharpening') next.presence.detail.sharpening = beforeAI.presence.detail.sharpening;
       if (path === 'presence.detail.lumaDenoise') next.presence.detail.lumaDenoise = beforeAI.presence.detail.lumaDenoise;
+      if (path === 'presence.detail.colorDenoise') next.presence.detail.colorDenoise = beforeAI.presence.detail.colorDenoise;
       if (path === 'whiteBalance.tempShift') next.whiteBalance.tempShift = beforeAI.whiteBalance.tempShift;
       if (path === 'whiteBalance.tintShift') next.whiteBalance.tintShift = beforeAI.whiteBalance.tintShift;
       if (path === 'color.vibrance') next.color.vibrance = beforeAI.color.vibrance;
+      if (path === 'color.saturation') next.color.saturation = beforeAI.color.saturation;
+      if (path.startsWith('color.hsl.')) {
+        const ch = path.split('.')[2] as HslColorId;
+        if (next.color.hsl[ch] && beforeAI.color.hsl[ch]) {
+          next.color.hsl[ch] = { ...beforeAI.color.hsl[ch] };
+        }
+      }
       if (path === 'color.calibration.shadowTint') next.color.calibration.shadowTint = beforeAI.color.calibration.shadowTint;
       if (path === 'color.calibration.redPrimary.h') next.color.calibration.redPrimary.h = beforeAI.color.calibration.redPrimary.h;
       if (path === 'color.calibration.redPrimary.s') next.color.calibration.redPrimary.s = beforeAI.color.calibration.redPrimary.s;
@@ -260,6 +271,17 @@ export function InspectorPanel({
               </button>
             </div>
 
+            {!aiConfig.apiKey && (
+              <button
+                type="button"
+                onClick={onOpenAISettings}
+                className="w-full px-2.5 py-2 rounded-lg bg-[#F59E0B]/10 hover:bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-left text-[11px] text-[#FBBF24] flex items-center justify-between gap-2 transition"
+              >
+                <span>尚未配置 API Key，点击此处填写 OpenAI / Gemini Key</span>
+                <span className="shrink-0 underline">去配置 →</span>
+              </button>
+            )}
+
             <div className="rounded-lg border border-[#343844] focus-within:border-[#38BDF8] bg-[#141519] transition">
               {refImage && (
                 <div className="px-2.5 pt-2 flex items-center gap-2">
@@ -286,7 +308,7 @@ export function InspectorPanel({
                 disabled={aiLoading}
                 onChange={(e) => setAiInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                     e.preventDefault();
                     submitAI();
                   }
@@ -294,7 +316,7 @@ export function InspectorPanel({
                 placeholder={
                   aiConfig.apiKey
                     ? '描述你想要的画面效果，如：给远山加个控制点局部去雾、压低高光、蓝原色偏青...'
-                    : '输入调图指令（点击右上角「配置 API Key」即可直连你的 OpenAI / Gemini 模型）...'
+                    : '请先点击上方「配置 API Key」填入你的 OpenAI / Gemini Key...'
                 }
                 className="w-full bg-transparent px-2.5 pt-2 pb-1 text-[12px] text-[#ECECEF] placeholder-[#6E6E78] resize-none outline-none leading-relaxed disabled:opacity-60"
               />

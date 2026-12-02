@@ -16,8 +16,26 @@ import {
   type AIConfig,
   type AIGradeRequest,
   type AIGradeResult,
+  type AIHttpTransport,
   type AIRawMaskInstruction,
 } from './types.ts';
+
+async function defaultHttpTransport(req: {
+  url: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; status: number; text: string }> {
+  const res = await fetch(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: req.body,
+    signal: req.signal,
+  });
+  const text = await res.text().catch(() => '');
+  return { ok: res.ok, status: res.status, text };
+}
 
 function asFiniteNumber(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -364,6 +382,7 @@ export function buildGeminiPayload(req: AIGradeRequest): Record<string, unknown>
 export async function requestAIGrade(
   config: AIConfig,
   req: AIGradeRequest,
+  transport: AIHttpTransport = defaultHttpTransport,
 ): Promise<AIGradeResult> {
   const apiKey = config.apiKey.trim();
   if (!apiKey) {
@@ -375,7 +394,8 @@ export async function requestAIGrade(
 
   if (config.provider === 'openai') {
     const payload = buildOpenAIChatPayload({ ...config, model }, req);
-    const res = await fetch(`${baseUrl}/chat/completions`, {
+    const res = await transport({
+      url: `${baseUrl}/chat/completions`,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -385,10 +405,9 @@ export async function requestAIGrade(
       signal: req.signal,
     });
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`OpenAI 调色请求失败 (${res.status}): ${errText.slice(0, 220)}`);
+      throw new Error(`OpenAI 调色请求失败 (${res.status}): ${res.text.slice(0, 220)}`);
     }
-    const json = (await res.json()) as {
+    const json = JSON.parse(res.text) as {
       model?: string;
       choices?: Array<{ message?: { content?: string } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
@@ -415,17 +434,17 @@ export async function requestAIGrade(
   // Google Gemini generateContent
   const payload = buildGeminiPayload(req);
   const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
+  const res = await transport({
+    url,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
     signal: req.signal,
   });
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini 调色请求失败 (${res.status}): ${errText.slice(0, 220)}`);
+    throw new Error(`Gemini 调色请求失败 (${res.status}): ${res.text.slice(0, 220)}`);
   }
-  const json = (await res.json()) as {
+  const json = JSON.parse(res.text) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     usageMetadata?: {
       promptTokenCount?: number;

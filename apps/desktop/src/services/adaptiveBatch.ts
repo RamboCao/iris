@@ -24,7 +24,9 @@ export function analyzeImageTone(src: string): Promise<ImageToneStats> {
 
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (/^https?:\/\//i.test(src)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       const size = 192;
       const scale = Math.min(1, size / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));

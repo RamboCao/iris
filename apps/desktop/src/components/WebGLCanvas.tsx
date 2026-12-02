@@ -54,7 +54,9 @@ export function WebGLCanvas({
     let cancelled = false;
     setImageReady(false);
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (/^https?:\/\//i.test(src)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       if (cancelled || !rendererRef.current || !canvasRef.current) return;
       const maxDim = 1600;

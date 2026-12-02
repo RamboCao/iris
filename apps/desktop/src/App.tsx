@@ -9,7 +9,6 @@ import {
   cloneRecipe,
   createDefaultMask,
   createDefaultRecipe,
-  diffRecipes,
   exportCubeLut,
   exportLightroomXmp,
   isRecipeModified,
@@ -17,7 +16,6 @@ import {
   type HistogramData,
   type IrisMask,
   type IrisRecipe,
-  type IrisRecipePatch,
 } from '@iris/color-engine';
 import {
   Aperture,
@@ -43,6 +41,7 @@ import { WebGLCanvas } from './components/WebGLCanvas';
 import { analyzeImageTone, computeAdaptiveSyncedRecipe } from './services/adaptiveBatch';
 import {
   imageSourceToDataUrl,
+  irisHttpTransport,
   loadAIConfig,
   loadCachedModels,
   saveAIConfig,
@@ -67,76 +66,6 @@ function downloadTextFile(filename: string, content: string, mime = 'text/plain;
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** Local structured delta-edit simulator for Stage 1 (replaced by live OpenAI/Gemini API in Stage 2) */
-function simulateStructuredAIPatch(prompt: string, current: IrisRecipe): { patch: IrisRecipePatch; summary: string } {
-  const patch: IrisRecipePatch = { source: 'ai_prompt' };
-  const notes: string[] = [];
-
-  if (/控制点|远山|区域|蒙版|去雾|去灰/.test(prompt) && !/全局/.test(prompt)) {
-    const isSky = /天空|云/.test(prompt);
-    const mask = createDefaultMask(isSky ? 'linear_gradient' : 'control_point', current.masks.length + 1, {
-      name: isSky ? 'AI · 天空线性渐变' : 'AI · 远山控制点',
-      geometry: { x: 0.5, y: isSky ? 0.44 : 0.32, rx: 0.28, ry: 0.22, angle: 0, feather: 0.55 },
-      adjustments: {
-        dehaze: isSky ? 18 : 48,
-        exposure: isSky ? -0.6 : -0.1,
-        contrast: 10,
-        highlights: -15,
-        shadows: 0,
-        tempShift: isSky ? -4 : 0,
-        saturation: 6,
-      },
-    });
-    patch.masks = [mask, ...current.masks];
-    notes.push(isSky ? '新建天空渐变 (-0.6EV)' : '新建控制点去雾 (+48)');
-  } else if (/去雾|去灰/.test(prompt)) {
-    patch.presence = { dehaze: 28 };
-    notes.push('全局去雾 +28');
-  }
-
-  if (/黄紫|杂色|干净|去浊/.test(prompt)) {
-    patch.color = {
-      ...patch.color,
-      colorCleanup: { suppressChannels: ['yellow', 'purple', 'magenta'], complementarySeparation: 25 },
-    };
-    notes.push('色彩压制黄/紫/品红杂色');
-  }
-
-  if (/曲线|S曲线|s曲线|S 曲线|高光/.test(prompt)) {
-    patch.basic = { ...patch.basic, highlights: -40 };
-    patch.color = {
-      ...patch.color,
-      toneCurve: { rgb: [0, 0.2, 0.51, 0.81, 1] },
-    };
-    notes.push('RGB 柔和 S 曲线', '高光 -40');
-  }
-
-  if (/蓝原色|青橙|三原色|电影/.test(prompt)) {
-    patch.color = {
-      ...patch.color,
-      calibration: {
-        redPrimary: { h: 12, s: 10 },
-        bluePrimary: { h: -26, s: 22 },
-      },
-    };
-    notes.push('蓝原色 -26/+22', '红原色 +12');
-  }
-
-  if (/暖|日落/.test(prompt)) {
-    patch.whiteBalance = { tempShift: 18 };
-    patch.basic = { ...patch.basic, shadows: 28 };
-    notes.push('色温暖调', '阴影 +28');
-  }
-
-  if (notes.length === 0) {
-    patch.basic = { highlights: -28, shadows: 20 };
-    patch.color = { toneCurve: { rgb: [0, 0.22, 0.51, 0.79, 1] } };
-    notes.push('高光 -28', '阴影 +20', '轻微 S 曲线');
-  }
-
-  return { patch, summary: notes.join(' · ') };
 }
 
 export default function App() {
@@ -313,12 +242,26 @@ export default function App() {
 
       setAiError(null);
 
-      // If BYOK API Key is configured, call real OpenAI / Gemini vision orchestrator!
-      if (aiConfig.apiKey.trim()) {
-        setAiLoading(true);
+      // Require a real BYOK API Key so AI prompts never silently fake-run offline
+      if (!aiConfig.apiKey.trim()) {
+        setAiError('尚未配置 OpenAI / Gemini API Key，请先在弹窗中填写并保存你的 Key。');
+        setAiSettingsOpen(true);
+        showToast('请先配置 OpenAI / Gemini API Key 后再执行 AI 调图');
+        return;
+      }
+
+      setAiLoading(true);
+      try {
+        let previewDataUrl: string | undefined;
         try {
-          const previewDataUrl = await imageSourceToDataUrl(targetPhoto.src, 768, 0.82);
-          const result = await requestAIGrade(aiConfig, {
+          previewDataUrl = await imageSourceToDataUrl(targetPhoto.src, 768, 0.82);
+        } catch {
+          previewDataUrl = undefined;
+        }
+
+        const result = await requestAIGrade(
+          aiConfig,
+          {
             prompt,
             currentRecipe: targetPhoto.recipe,
             previewDataUrl,
@@ -328,79 +271,50 @@ export default function App() {
               prompt: h.prompt,
               summary: h.summary,
             })),
-          });
+          },
+          irisHttpTransport,
+        );
 
-          setPhotos((prevList) =>
-            prevList.map((p) => {
-              if (p.id !== targetPhoto.id) return p;
-              const before = cloneRecipe(p.recipe);
-              const nextRecipe = applyRecipePatch(p.recipe, result.patch);
-              if (nextRecipe.masks.length > p.recipe.masks.length && nextRecipe.masks[0]?.id) {
-                setSelectedMaskId(nextRecipe.masks[0].id);
-              }
-              const updated: PhotoItem = {
-                ...p,
-                recipe: nextRecipe,
-                aiHistory: [
-                  {
-                    id: `ai_${Date.now()}`,
-                    prompt,
-                    summary: result.summary,
-                    explanation: result.explanation,
-                    modelUsed: result.modelUsed,
-                    tokensUsed: result.usage?.totalTokens,
-                    referenceUsed: Boolean(referenceDataUrl),
-                    beforeRecipe: before,
-                    createdAt: Date.now(),
-                  },
-                  ...p.aiHistory,
-                ],
-              };
-              scheduleAutoSave(updated);
-              return updated;
-            }),
-          );
-          showToast(`${result.modelUsed} 调色完成：${result.summary}`);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'AI 调色请求失败';
-          setAiError(msg);
-          showToast(`AI 调用失败：${msg.slice(0, 64)}`);
-        } finally {
-          setAiLoading(false);
-        }
-        return;
+        setPhotos((prevList) =>
+          prevList.map((p) => {
+            if (p.id !== targetPhoto.id) return p;
+            const before = cloneRecipe(p.recipe);
+            const nextRecipe = applyRecipePatch(p.recipe, result.patch);
+            if (nextRecipe.masks.length > p.recipe.masks.length && nextRecipe.masks[0]?.id) {
+              setSelectedMaskId(nextRecipe.masks[0].id);
+            }
+            const updated: PhotoItem = {
+              ...p,
+              recipe: nextRecipe,
+              aiHistory: [
+                {
+                  id: `ai_${Date.now()}`,
+                  prompt,
+                  summary: result.summary,
+                  explanation: result.explanation,
+                  modelUsed: result.modelUsed,
+                  tokensUsed: result.usage?.totalTokens,
+                  referenceUsed: Boolean(referenceDataUrl),
+                  beforeRecipe: before,
+                  createdAt: Date.now(),
+                },
+                ...p.aiHistory,
+              ],
+            };
+            scheduleAutoSave(updated);
+            return updated;
+          }),
+        );
+        showToast(`${result.modelUsed} 调色完成：${result.summary}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'AI 调色请求失败';
+        setAiError(msg);
+        showToast(`AI 调用失败：${msg.slice(0, 80)}`);
+      } finally {
+        setAiLoading(false);
       }
-
-      // Offline fallback simulator when no API Key has been configured yet
-      updateActivePhoto((p) => {
-        const before = cloneRecipe(p.recipe);
-        const { patch, summary } = simulateStructuredAIPatch(prompt, p.recipe);
-        const nextRecipe = applyRecipePatch(p.recipe, patch);
-        const newMaskId = nextRecipe.masks[0]?.id ?? null;
-        if (nextRecipe.masks.length > p.recipe.masks.length && newMaskId) {
-          setSelectedMaskId(newMaskId);
-        }
-        const diffs = diffRecipes(before, nextRecipe);
-        return {
-          ...p,
-          recipe: nextRecipe,
-          aiHistory: [
-            {
-              id: `ai_${Date.now()}`,
-              prompt,
-              summary: summary || `${diffs.length} 项改动`,
-              modelUsed: '本地离线模拟（点击右上角配置 API Key）',
-              referenceUsed: Boolean(referenceDataUrl),
-              beforeRecipe: before,
-              createdAt: Date.now(),
-            },
-            ...p.aiHistory,
-          ],
-        };
-      });
-      showToast('离线预览已同步（配置 OpenAI / Gemini Key 可启用真实视觉 AI）');
     },
-    [activePhoto, aiConfig, histogram, scheduleAutoSave, updateActivePhoto, showToast],
+    [activePhoto, aiConfig, histogram, scheduleAutoSave, showToast],
   );
 
   const handleUndoAI = useCallback(
@@ -892,6 +806,12 @@ export default function App() {
 
         {/* CENTER NEUTRAL DARKROOM CANVAS */}
         <main className="flex-1 min-w-0 relative flex flex-col items-center justify-center overflow-hidden p-4 bg-[#141416]">
+          {aiLoading && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-[#1C1E26]/95 border border-[#38BDF8]/60 text-[11px] text-[#38BDF8] shadow-xl backdrop-blur-md flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+              <span>正在调用 {aiConfig.model} 分析画面并生成结构化调色配方...</span>
+            </div>
+          )}
           {(viewMode === 'single' || viewMode === 'split') && activePhoto && (
             <div className="relative w-full h-full flex items-center justify-center">
               <WebGLCanvas
@@ -1056,8 +976,8 @@ export default function App() {
                   value={quickAIText}
                   onChange={(e) => setQuickAIText(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && quickAIText.trim()) {
-                      handleRunAI(quickAIText.trim());
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && quickAIText.trim()) {
+                      void handleRunAI(quickAIText.trim());
                       setQuickAIText('');
                       setQuickAIOpen(false);
                     }

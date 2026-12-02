@@ -1,4 +1,27 @@
-import { DEFAULT_BASE_URLS, type AIConfig, type AIModelInfo, type AIProvider } from './types.ts';
+import {
+  DEFAULT_BASE_URLS,
+  type AIConfig,
+  type AIHttpTransport,
+  type AIModelInfo,
+  type AIProvider,
+} from './types.ts';
+
+async function defaultHttpTransport(req: {
+  url: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; status: number; text: string }> {
+  const res = await fetch(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: req.body,
+    signal: req.signal,
+  });
+  const text = await res.text().catch(() => '');
+  return { ok: res.ok, status: res.status, text };
+}
 
 function normalizeBaseUrl(provider: AIProvider, baseUrl?: string): string {
   const raw = (baseUrl || DEFAULT_BASE_URLS[provider]).trim();
@@ -92,6 +115,7 @@ export function filterAndSortGeminiModels(
 export async function fetchAvailableModels(
   config: Pick<AIConfig, 'provider' | 'apiKey' | 'baseUrl'>,
   signal?: AbortSignal,
+  transport: AIHttpTransport = defaultHttpTransport,
 ): Promise<AIModelInfo[]> {
   const apiKey = config.apiKey.trim();
   if (!apiKey) {
@@ -100,7 +124,8 @@ export async function fetchAvailableModels(
   const baseUrl = normalizeBaseUrl(config.provider, config.baseUrl);
 
   if (config.provider === 'openai') {
-    const res = await fetch(`${baseUrl}/models`, {
+    const res = await transport({
+      url: `${baseUrl}/models`,
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -108,10 +133,9 @@ export async function fetchAvailableModels(
       signal,
     });
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`OpenAI /models 请求失败 (${res.status}): ${errText.slice(0, 180)}`);
+      throw new Error(`OpenAI /models 请求失败 (${res.status}): ${res.text.slice(0, 180)}`);
     }
-    const json = (await res.json()) as { data?: Array<{ id?: string }> };
+    const json = JSON.parse(res.text) as { data?: Array<{ id?: string }> };
     const ids = (json.data ?? []).map((item) => item.id || '').filter(Boolean);
     if (ids.length === 0) {
       throw new Error('接口返回的模型列表为空');
@@ -121,12 +145,11 @@ export async function fetchAvailableModels(
 
   // Google Gemini v1beta/models
   const url = `${baseUrl}/models?key=${encodeURIComponent(apiKey)}&pageSize=100`;
-  const res = await fetch(url, { method: 'GET', signal });
+  const res = await transport({ url, method: 'GET', headers: {}, signal });
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini /models 请求失败 (${res.status}): ${errText.slice(0, 180)}`);
+    throw new Error(`Gemini /models 请求失败 (${res.status}): ${res.text.slice(0, 180)}`);
   }
-  const json = (await res.json()) as {
+  const json = JSON.parse(res.text) as {
     models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>;
   };
   const models = filterAndSortGeminiModels(json.models ?? []);

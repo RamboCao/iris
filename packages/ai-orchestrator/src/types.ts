@@ -2,6 +2,23 @@ import type { IrisMask, IrisRecipe, IrisRecipePatch } from '@iris/color-engine';
 
 export type AIProvider = 'openai' | 'gemini';
 
+export interface AIHttpRequest {
+  url: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}
+
+export interface AIHttpResponse {
+  ok: boolean;
+  status: number;
+  text: string;
+}
+
+/** Optional pluggable HTTP transport (used in Tauri macOS .app to bypass WKWebView CORS) */
+export type AIHttpTransport = (req: AIHttpRequest) => Promise<AIHttpResponse>;
+
 export interface AIConfig {
   provider: AIProvider;
   apiKey: string;

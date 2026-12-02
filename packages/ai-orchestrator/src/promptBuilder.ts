@@ -8,7 +8,7 @@ CRITICAL RULES:
 1. Return ONLY valid JSON (no prose outside JSON).
 2. Only include fields you intend to change (delta patch). Untouched fields will remain preserved.
 3. All values are ABSOLUTE target values for the recipe after applying your edit (taking currentRecipe into account for incremental requests like "再亮一点" or "弱化一点").
-4. Safety guardrails: keep edits tasteful, natural, and artifact-free unless explicitly requested otherwise. Preserve snow/sky highlight texture via negative highlights (Sigmoid roll-off).
+4. Safety & Visibility balance: keep edits natural and artifact-free, yet CLEARLY PERCEPTIBLE to the eye (avoid timid +/-3 tweaks that look unchanged; typical meaningful edits use e.g. exposure +/-0.25..0.8 EV, highlights -25..-65, shadows +20..+55, dehaze +20..+55, tempShift +/-8..24, calibration +/-12..30, HSL +/-15..40). Preserve snow/sky highlight texture via negative highlights (Sigmoid roll-off).
 5. Prefer universal masks for localized requests:
    - Use "control_point" (U Point contour-snapping by chroma & luma similarity) for specific subjects like distant mountains, lake surface, foliage, or clouds (e.g. local Dehaze without ruining foreground mist).
    - Use "linear_gradient" for sky/horizon or foreground darkening/warming.
