@@ -1,0 +1,41 @@
+mod raw_decoder;
+mod store;
+
+use raw_decoder::{decode_cached_preview, file_to_data_url, scan_directory, ScannedPhoto};
+use std::path::Path;
+use store::{load_folder_edits, save_photo_edit, PersistedPhotoEdit};
+
+#[tauri::command]
+fn scan_folder(dir_path: String) -> Result<Vec<ScannedPhoto>, String> {
+    scan_directory(&dir_path)
+}
+
+#[tauri::command]
+fn decode_preview(file_path: String, max_edge: Option<u32>) -> Result<String, String> {
+    let preview = decode_cached_preview(Path::new(&file_path), max_edge.unwrap_or(1600))?;
+    file_to_data_url(&preview)
+}
+
+#[tauri::command]
+fn persist_photo_edit(edit: PersistedPhotoEdit) -> Result<(), String> {
+    save_photo_edit(&edit)
+}
+
+#[tauri::command]
+fn get_folder_edits(folder_path: String) -> Result<Vec<PersistedPhotoEdit>, String> {
+    load_folder_edits(&folder_path)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            scan_folder,
+            decode_preview,
+            persist_photo_edit,
+            get_folder_edits
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Iris desktop application");
+}

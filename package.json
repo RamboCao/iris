@@ -1,0 +1,16 @@
+{
+  "name": "iris-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Iris — AI-assisted non-destructive landscape photo batch grading & timelapse darkroom",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@iris/desktop",
+    "build": "npm run build --workspace=@iris/color-engine && npm run build --workspace=@iris/desktop",
+    "typecheck": "npm run typecheck --workspace=@iris/color-engine && npm run typecheck --workspace=@iris/desktop",
+    "test": "npm run test --workspace=@iris/color-engine"
+  }
+}

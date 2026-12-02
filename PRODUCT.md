@@ -24,7 +24,7 @@ delegated: Monorepo（`pnpm` workspaces）+ **Tauri v2（Rust 后端）** + **Re
 
 - **核心用户**：日常旅行与风光摄影创作者（当前以自用为主，BYOK 自填 API Key）。
 - **主力拍摄设备**：
-  - **Sony A7M4**（无压缩 / 无损压缩 / 有损压缩 `.ARW` 14-bit RAW）
+  - **Sony 全系相机**（不限定具体型号，完整兼容无压缩 / 无损压缩 / 有损压缩 `.ARW` 14-bit RAW）
   - **iPhone**（10-bit Display P3 `.HEIC` / `.JPG` / `ProRAW .DNG`）
 - **典型使用情境**：一趟旅行归来，SD 卡中有 200~500 张风光照片（含晴天雪山、森林阴影、日落逆光及一组三脚架延时序列），希望快速分组、用自然语言或参考图定下高级影调、先看 1~3 张代表图确认无误后一键统一整组风格，并导出无色偏成片或 4K 延时视频。
 
@@ -91,7 +91,7 @@ delegated: Monorepo（`pnpm` workspaces）+ **Tauri v2（Rust 后端）** + **Re
 
 | 模块 | 必须能力（Confirmed） | 约束与边界 |
 | :--- | :--- | :--- |
-| **文件导入与管理** | 零拷贝打开文件夹；支持 RAW（重点校准 Sony A7M4 `.ARW`、iPhone `ProRAW .DNG`，兼容 CR3/NEF/RAF/ORF）与常规图（JPG/PNG/WebP/HEIC/TIFF）；单次流畅承载 300~500 张 | **不在原照片目录写入 `.iris/` 或任何 Sidecar 文件**；所有工程、分组、编辑历史统一存于本机应用数据目录 SQLite，缓存目录设 LRU 上限（默认 2GB）支持一键清理 |
+| **文件导入与管理** | 零拷贝打开文件夹；支持 RAW（重点校准 **Sony 全系 `.ARW`**、iPhone `ProRAW .DNG`，兼容 CR3/NEF/RAF/ORF）与常规图（JPG/PNG/WebP/HEIC/TIFF）；单次流畅承载 300~500 张 | **不在原照片目录写入 `.iris/` 或任何 Sidecar 文件**；所有工程、分组、编辑历史统一存于本机应用数据目录 SQLite，缓存目录设 LRU 上限（默认 2GB）支持一键清理 |
 | **分组与筛片** | 按时间/光线特征自动聚类分组；支持手动建组、重命名、拖拽移动；支持 `P` 保留 / `X` 剔除 / `1~5` 星标与筛选 | 一期不做 AI 自动挑废片 |
 | **无损调色引擎** | 基础光效（曝光/对比度/高光/阴影/白色/黑色）、白平衡（色温/色调）、**四通道色调曲线（RGB 亮度 + R / G / B 独立曲线）**、**HSL 八色混色器与杂色净化（纯色彩维度，独立压制易发脏的互补色通道，与去雾解耦）**、**全局去雾与质感（Dehaze/清晰度/纹理/暗角/颗粒）**、**基础物理降噪与锐化（亮度降噪/色彩降噪/锐化，兼顾高 ISO 黄昏与夜景延时）**、**独立三原色校准（Calibration：阴影色调 + 红/绿/蓝三原色色相与饱和度）**、色彩分级（高光/中间调/阴影三分离）、高光柔和滚落（Sigmoid/Filmic）、裁剪与地平线拉直 | 内部在线性广色域计算；实时预览走 WebGL2；导出自动转换并嵌入标准 sRGB（可选 Display P3）ICC Profile |
 | **通用多图层蒙版（Masking）** | 支持叠加多个独立蒙版图层，提供 4 种通用选区原语：**控制点（Control Point / U Point：点选采样颜色+亮度自动贴合轮廓，零本地大模型且天然适配 AI 坐标定位与 iOS 触控）**、**线性渐变**、**径向渐变**、**画笔**；支持 `O` 键红热区预览、反选与羽化/容差控制；**任意蒙版共用同一套通用局部调节滑块（`去雾 Dehaze` / 曝光 / 对比 / 高光 / 阴影 / 色温 / 饱和度）** | 一期不引入本地 AI 语义分割大模型（纯 GPU 色彩+亮度距离数学实时运行） |
@@ -110,7 +110,7 @@ delegated: Monorepo（`pnpm` workspaces）+ **Tauri v2（Rust 后端）** + **Re
 
 | 技术环节 | 选用 / 深度借鉴的开源项目 | 职责与落地方式 |
 | :--- | :--- | :--- |
-| **RAW 解码与色彩矩阵** | **`LibRaw`**（via Rust FFI / `libraw-rs`） | 工业级解码 Sony A7M4 各类 `.ARW` 及 iPhone `ProRAW .DNG`，提取原厂白平衡与色彩矩阵 |
+| **RAW 解码与色彩矩阵** | **`LibRaw`**（via Rust FFI / `libraw-rs`） | 工业级解码 **Sony 全系**各类 `.ARW` 及 iPhone `ProRAW .DNG`，提取原厂白平衡与色彩矩阵 |
 | **HEIC 与 EXIF 元数据** | **`libheif`** + **`kamadak-exif`** | 解码 iPhone 10-bit HEIC；读取机身/镜头/焦段/光圈/快门/ISO/GPS |
 | **桌面端高性能管线** | 借鉴 **`RapidRAW`** / **`Rawtonic`** | Tauri v2 + Rust 多线程缩略图池、内存 LRU、IPC 二进制帧零拷贝传输模式 |
 | **专业暗房色彩数学** | 借鉴 **`darktable`** + **`OpenLight`** + **`ColorTheater`** | Sigmoid/Filmic 高光滚落、去雾 Dehaze、线性 RGB↔HSL 数学、WebGL2 Shader 管线与 `.cube` 3D LUT 生成 |
@@ -253,6 +253,6 @@ delegated: Monorepo（`pnpm` workspaces）+ **Tauri v2（Rust 后端）** + **Re
 | 阶段 | 目标与交付物 | 验收标准 |
 | :--- | :--- | :--- |
 | **Stage 0（当前）** | 完成 `PRODUCT.md`、`DESIGN.md` 与高保真交互原型，审阅定稿 | 用户确认界面、交互动线与功能边界无遗漏 |
-| **Stage 1（桌面端引擎与暗房）** | 初始化 Monorepo（Tauri v2 + Rust + React + `packages/color-engine`）；集成 `LibRaw` + `libheif` 零拷贝导入（从开源 RAW 样本库 `raw.pixls.us` 获取 Sony A7M4 `.ARW` 及 iPhone `.DNG`/`.HEIC` 测试样本验证）；实现自动/手动分组、`P/X/1-5` 筛片、500ms 自动落盘、WebGL2 线性无损调色（含 Sigmoid、四通道曲线、HSL、三原色校准、降噪锐化及控制点/渐变蒙版）与多视图对比 | 导入数百张 A7M4 RAW 秒级显示缩略图；滑块拖动 60fps 无卡顿；前后端色彩准确 |
+| **Stage 1（桌面端引擎与暗房）** | 初始化 Monorepo（Tauri v2 + Rust + React + `packages/color-engine`）；集成 `LibRaw` + `libheif` 零拷贝导入（从开源 RAW 样本库 `raw.pixls.us` 获取 Sony `.ARW` 及 iPhone `.DNG`/`.HEIC` 测试样本验证）；实现自动/手动分组、`P/X/1-5` 筛片、500ms 自动落盘、WebGL2 线性无损调色（含 Sigmoid、四通道曲线、HSL、三原色校准、降噪锐化及控制点/渐变蒙版）与多视图对比 | 导入数百张 Sony RAW 秒级显示缩略图；滑块拖动 60fps 无卡顿；前后端色彩准确 |
 | **Stage 2（AI 闭环 + 批量 + 延时 + 导出）** | 接入 OpenAI/Gemini BYOK（动态拉取 `/models`）；实现自然语言/参考图/多轮增量微调与护栏；实现三档光线自适应批量同步；集成 `FFmpeg` 延时合成（直接合成 + 关键帧插值 + 去闪烁）；完成原画质导出（sRGB/P3 ICC、可选 EXIF 白边水印）与 `.iris.json` / `.cube` / `.xmp` 预设导出 | 端到端跑通“300 张旅行照分组 → 自然语言调样片 → 批量同步 → 导出原图 & 4K 延时视频”全流程 |
 | **Stage 3（独立 iOS 轻量端）** | 复用 `packages/color-engine` 与 `packages/ai-orchestrator`，构建单手触控优化的独立 iOS 轻量修图 PWA（并兼容原生打包），支持导入桌面 `.iris.json` 预设 | iPhone 浏览器打开/添加到主屏可流畅修手机图，套用桌面预设色彩 100% 一致 |
