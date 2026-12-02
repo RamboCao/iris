@@ -4,7 +4,9 @@ import { applyRecipePatch, createDefaultRecipe } from '@iris/color-engine';
 import {
   buildGeminiPayload,
   buildOpenAIChatPayload,
+  detectAIEditIntent,
   filterAndSortGeminiModels,
+  filterAndSortOpenAIImageModels,
   filterAndSortOpenAIModels,
   parseAndSanitizeAIResponse,
 } from '../index.ts';
@@ -98,4 +100,28 @@ test('buildOpenAIChatPayload and buildGeminiPayload include preview & reference 
   });
   const contents = geminiPayload.contents as Array<{ parts: unknown[] }>;
   assert.equal(contents[0].parts.length, 3);
+});
+
+test('detectAIEditIntent distinguishes generative pixel edits from non-destructive color grading', () => {
+  assert.equal(detectAIEditIntent('在前景草地上放一只可爱的小猫'), 'pixel_edit');
+  assert.equal(detectAIEditIntent('把右下角路人P掉'), 'pixel_edit');
+  assert.equal(detectAIEditIntent('把天空换成极光星空'), 'pixel_edit');
+  assert.equal(detectAIEditIntent('在远山加一个控制点局部去雾'), 'color_grade');
+  assert.equal(detectAIEditIntent('去掉黄紫杂色，拉一条柔和 S 曲线'), 'color_grade');
+  assert.equal(detectAIEditIntent('三原色蓝原色偏青、整体冷白雪山电影感'), 'color_grade');
+});
+
+test('filterAndSortOpenAIImageModels detects and prioritizes gpt-image-* models', () => {
+  const models = filterAndSortOpenAIImageModels([
+    'gpt-4o',
+    'gpt-image-2.5-flare',
+    'gpt-image-2',
+    'gpt-image-1',
+    'dall-e-3',
+  ]);
+  assert.deepEqual(
+    models.map((m) => m.id),
+    ['gpt-image-2', 'gpt-image-1', 'gpt-image-2.5-flare'],
+  );
+  assert.equal(models[0].kind, 'image');
 });

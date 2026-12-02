@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  detectAIEditIntent,
   requestAIGrade,
+  requestAIImageEdit,
   type AIConfig,
+  type AIEditMode,
   type AIModelInfo,
 } from '@iris/ai-orchestrator';
 import {
@@ -42,6 +45,7 @@ import { analyzeImageTone, computeAdaptiveSyncedRecipe } from './services/adapti
 import {
   imageSourceToDataUrl,
   irisHttpTransport,
+  irisImageEditTransport,
   loadAIConfig,
   loadCachedModels,
   saveAIConfig,
@@ -102,9 +106,11 @@ export default function App() {
   const [batchSyncing, setBatchSyncing] = useState(false);
 
   const [aiConfig, setAiConfig] = useState<AIConfig>(() => loadAIConfig());
+  const [aiEditMode, setAiEditMode] = useState<AIEditMode>('auto');
   const [cachedModels, setCachedModels] = useState<AIModelInfo[]>(() => loadCachedModels());
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiStatusText, setAiStatusText] = useState('');
   const [aiError, setAiError] = useState<string | null>(null);
 
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -250,8 +256,62 @@ export default function App() {
         return;
       }
 
+      const resolvedMode =
+        aiEditMode === 'auto'
+          ? detectAIEditIntent(prompt, Boolean(referenceDataUrl))
+          : aiEditMode;
+
       setAiLoading(true);
       try {
+        if (resolvedMode === 'pixel_edit') {
+          setAiStatusText(
+            `正在调用 ${aiConfig.imageModel || 'gpt-image'} 进行创意像素改图（通常需 15~30 秒）...`,
+          );
+          const imageDataUrl = await imageSourceToDataUrl(targetPhoto.src, 1536, 0.9);
+          const editRes = await requestAIImageEdit(
+            aiConfig,
+            {
+              prompt,
+              imageDataUrl,
+              quality: 'medium',
+            },
+            irisImageEditTransport,
+            irisHttpTransport,
+          );
+
+          setPhotos((prevList) =>
+            prevList.map((p) => {
+              if (p.id !== targetPhoto.id) return p;
+              const beforeRecipe = cloneRecipe(p.recipe);
+              const beforeSrc = p.src;
+              const updated: PhotoItem = {
+                ...p,
+                originalSrc: p.originalSrc ?? p.src,
+                src: editRes.editedDataUrl,
+                aiHistory: [
+                  {
+                    id: `ai_${Date.now()}`,
+                    mode: 'pixel_edit',
+                    prompt,
+                    summary: editRes.summary,
+                    explanation: '已生成无损像素改图图层（按住空格可对比原片，随时可撤回或叠加调色滑块）',
+                    modelUsed: editRes.modelUsed,
+                    tokensUsed: editRes.usage?.totalTokens,
+                    beforeRecipe,
+                    beforeSrc,
+                    createdAt: Date.now(),
+                  },
+                  ...p.aiHistory,
+                ],
+              };
+              return updated;
+            }),
+          );
+          showToast(`${editRes.modelUsed} 创意改图完成（按住空格可对比原片）`);
+          return;
+        }
+
+        setAiStatusText(`正在调用 ${aiConfig.model} 分析画面并生成结构化调色配方...`);
         let previewDataUrl: string | undefined;
         try {
           previewDataUrl = await imageSourceToDataUrl(targetPhoto.src, 768, 0.82);
@@ -289,6 +349,7 @@ export default function App() {
               aiHistory: [
                 {
                   id: `ai_${Date.now()}`,
+                  mode: 'color_grade',
                   prompt,
                   summary: result.summary,
                   explanation: result.explanation,
@@ -312,18 +373,30 @@ export default function App() {
         showToast(`AI 调用失败：${msg.slice(0, 80)}`);
       } finally {
         setAiLoading(false);
+        setAiStatusText('');
       }
     },
-    [activePhoto, aiConfig, histogram, scheduleAutoSave, showToast],
+    [activePhoto, aiConfig, aiEditMode, histogram, scheduleAutoSave, showToast],
   );
+
+  const handleResetPixelEdit = useCallback(() => {
+    updateActivePhoto((p) => {
+      if (!p.originalSrc) return p;
+      return { ...p, src: p.originalSrc, originalSrc: undefined };
+    });
+    showToast('已还原为原始底片像素（保留当前无损调色参数）');
+  }, [updateActivePhoto, showToast]);
 
   const handleUndoAI = useCallback(
     (idx: number) => {
       updateActivePhoto((p) => {
         const rec = p.aiHistory[idx];
         if (!rec) return p;
+        const nextSrc = rec.beforeSrc ?? p.src;
         return {
           ...p,
+          src: nextSrc,
+          originalSrc: p.originalSrc && nextSrc === p.originalSrc ? undefined : p.originalSrc,
           recipe: cloneRecipe(rec.beforeRecipe),
           aiHistory: p.aiHistory.slice(idx + 1),
         };
@@ -809,13 +882,17 @@ export default function App() {
           {aiLoading && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-[#1C1E26]/95 border border-[#38BDF8]/60 text-[11px] text-[#38BDF8] shadow-xl backdrop-blur-md flex items-center gap-2">
               <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-              <span>正在调用 {aiConfig.model} 分析画面并生成结构化调色配方...</span>
+              <span>{aiStatusText || `正在调用 ${aiConfig.model} 处理中...`}</span>
             </div>
           )}
           {(viewMode === 'single' || viewMode === 'split') && activePhoto && (
             <div className="relative w-full h-full flex items-center justify-center">
               <WebGLCanvas
-                src={activePhoto.src}
+                src={
+                  isPeekingOriginal && activePhoto.originalSrc
+                    ? activePhoto.originalSrc
+                    : activePhoto.src
+                }
                 recipe={effectiveRecipe}
                 splitMode={viewMode === 'split'}
                 showOriginal={isPeekingOriginal}
@@ -872,7 +949,13 @@ export default function App() {
               <div className="grid grid-cols-2 gap-3 items-center">
                 <div className="relative rounded-lg overflow-hidden border border-[#2E2E34] bg-[#1C1C1F] flex items-center justify-center p-1">
                   <WebGLCanvas
-                    src={activePhoto.src}
+                    src={
+                      sideCompareBase === 'lastAI' && activePhoto.aiHistory[0]?.beforeSrc
+                        ? activePhoto.aiHistory[0].beforeSrc
+                        : sideCompareBase === 'raw' && activePhoto.originalSrc
+                          ? activePhoto.originalSrc
+                          : activePhoto.src
+                    }
                     recipe={
                       sideCompareBase === 'lastAI' && activePhoto.aiHistory[0]
                         ? activePhoto.aiHistory[0].beforeRecipe
@@ -1007,6 +1090,8 @@ export default function App() {
             recipe={effectiveRecipe}
             aiHistory={activePhoto.aiHistory}
             aiConfig={aiConfig}
+            aiEditMode={aiEditMode}
+            hasPixelEdit={Boolean(activePhoto.originalSrc && activePhoto.originalSrc !== activePhoto.src)}
             aiLoading={aiLoading}
             aiError={aiError}
             histogram={histogram}
@@ -1017,6 +1102,8 @@ export default function App() {
             showMaskHandle={showMaskHandle}
             onChangeRightTab={setRightTab}
             onChangeEditSub={setEditSub}
+            onChangeAIEditMode={setAiEditMode}
+            onResetPixelEdit={handleResetPixelEdit}
             onUpdateRecipe={handleUpdateRecipe}
             onRunAI={(p, ref) => void handleRunAI(p, ref)}
             onOpenAISettings={() => setAiSettingsOpen(true)}

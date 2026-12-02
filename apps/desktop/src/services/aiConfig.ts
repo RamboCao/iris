@@ -6,6 +6,8 @@ import {
   type AIHttpRequest,
   type AIHttpResponse,
   type AIHttpTransport,
+  type AIImageEditHttpRequest,
+  type AIImageEditTransport,
   type AIModelInfo,
   type HistogramSummary,
 } from '@iris/ai-orchestrator';
@@ -44,6 +46,50 @@ export const irisHttpTransport: AIHttpTransport = async (
   return { ok: res.ok, status: res.status, text };
 };
 
+/**
+ * Unified multipart transport for OpenAI `/v1/images/edits` (gpt-image-2 / gpt-image-1):
+ * - Inside native Tauri Iris.app: routes via Rust `ai_image_edit_request`
+ * - In browser dev mode: uses standard FormData + fetch()
+ */
+export const irisImageEditTransport: AIImageEditTransport = async (
+  req: AIImageEditHttpRequest,
+): Promise<AIHttpResponse> => {
+  if (isTauriRuntime()) {
+    return invoke<AIHttpResponse>('ai_image_edit_request', {
+      req: {
+        url: req.url,
+        apiKey: req.apiKey,
+        model: req.model,
+        prompt: req.prompt,
+        imageBase64: req.imageBase64,
+        imageMimeType: req.imageMimeType,
+        size: req.size,
+        quality: req.quality,
+      },
+    });
+  }
+
+  const form = new FormData();
+  form.append('model', req.model);
+  form.append('prompt', req.prompt);
+  form.append('size', req.size);
+  form.append('quality', req.quality);
+  const bin = atob(req.imageBase64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ext = req.imageMimeType.includes('png') ? 'png' : 'jpg';
+  form.append('image', new Blob([bytes], { type: req.imageMimeType }), `source.${ext}`);
+
+  const res = await fetch(req.url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${req.apiKey}` },
+    body: form,
+    signal: req.signal,
+  });
+  const text = await res.text().catch(() => '');
+  return { ok: res.ok, status: res.status, text };
+};
+
 export function loadAIConfig(): AIConfig {
   try {
     const raw = localStorage.getItem(AI_CONFIG_KEY);
@@ -59,6 +105,7 @@ export function loadAIConfig(): AIConfig {
         model: typeof parsed.model === 'string' && parsed.model.trim()
           ? parsed.model
           : DEFAULT_MODELS[provider],
+        imageModel: typeof parsed.imageModel === 'string' ? parsed.imageModel.trim() : '',
       };
     }
   } catch {

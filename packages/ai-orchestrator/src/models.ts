@@ -112,6 +112,72 @@ export function filterAndSortGeminiModels(
   return filtered.sort((a, b) => scoreGeminiModel(b.id) - scoreGeminiModel(a.id) || a.id.localeCompare(b.id));
 }
 
+function scoreOpenAIImageModel(id: string): number {
+  const low = id.toLowerCase();
+  if (low === 'gpt-image-2') return 100;
+  if (low === 'gpt-image-1.5') return 98;
+  if (low === 'gpt-image-1') return 96;
+  if (low.startsWith('gpt-image-2')) return 92;
+  if (low.startsWith('gpt-image-1')) return 90;
+  if (low.startsWith('gpt-image')) return 85;
+  return 10;
+}
+
+export function filterAndSortOpenAIImageModels(ids: string[]): AIModelInfo[] {
+  const unique = Array.from(new Set(ids.filter((id) => /^gpt-image/i.test(id))));
+  return unique
+    .sort((a, b) => scoreOpenAIImageModel(b) - scoreOpenAIImageModel(a) || a.localeCompare(b))
+    .map((id) => ({
+      id,
+      label: id,
+      provider: 'openai' as const,
+      kind: 'image' as const,
+      recommended: scoreOpenAIImageModel(id) >= 95,
+    }));
+}
+
+export async function fetchAvailableImageModels(
+  config: Pick<AIConfig, 'provider' | 'apiKey' | 'baseUrl'>,
+  signal?: AbortSignal,
+  transport: AIHttpTransport = defaultHttpTransport,
+): Promise<AIModelInfo[]> {
+  const apiKey = config.apiKey.trim();
+  if (!apiKey) return [];
+  const baseUrl = normalizeBaseUrl(config.provider, config.baseUrl);
+
+  if (config.provider === 'openai') {
+    const res = await transport({
+      url: `${baseUrl}/models`,
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+    });
+    if (!res.ok) return [];
+    const json = JSON.parse(res.text) as { data?: Array<{ id?: string }> };
+    const ids = (json.data ?? []).map((item) => item.id || '').filter(Boolean);
+    return filterAndSortOpenAIImageModels(ids);
+  }
+
+  const url = `${baseUrl}/models?key=${encodeURIComponent(apiKey)}&pageSize=100`;
+  const res = await transport({ url, method: 'GET', headers: {}, signal });
+  if (!res.ok) return [];
+  const json = JSON.parse(res.text) as {
+    models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>;
+  };
+  return (json.models ?? [])
+    .filter((m) => m.name && /image/i.test(m.name) && (m.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map((m) => {
+      const id = (m.name || '').replace(/^models\//, '');
+      return {
+        id,
+        label: m.displayName ? `${m.displayName} (${id})` : id,
+        provider: 'gemini' as const,
+        kind: 'image' as const,
+        recommended: true,
+      };
+    });
+}
+
 export async function fetchAvailableModels(
   config: Pick<AIConfig, 'provider' | 'apiKey' | 'baseUrl'>,
   signal?: AbortSignal,

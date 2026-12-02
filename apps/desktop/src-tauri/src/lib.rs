@@ -3,7 +3,9 @@ mod raw_decoder;
 mod store;
 mod timelapse;
 
-use ai_proxy::{execute_ai_http, AiHttpRequest, AiHttpResponse};
+use ai_proxy::{
+    execute_ai_http, execute_ai_image_edit, AiHttpRequest, AiHttpResponse, AiImageEditHttpRequest,
+};
 use raw_decoder::{decode_cached_preview, file_to_data_url, scan_directory, ScannedPhoto};
 use std::path::Path;
 use store::{load_folder_edits, save_photo_edit, PersistedPhotoEdit};
@@ -50,6 +52,13 @@ async fn ai_http_request(req: AiHttpRequest) -> Result<AiHttpResponse, String> {
         .map_err(|e| format!("后台网络任务异常: {e}"))?
 }
 
+#[tauri::command]
+async fn ai_image_edit_request(req: AiImageEditHttpRequest) -> Result<AiHttpResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || execute_ai_image_edit(req))
+        .await
+        .map_err(|e| format!("后台图像编辑任务异常: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -61,7 +70,8 @@ pub fn run() {
             get_folder_edits,
             synthesize_timelapse,
             synthesize_timelapse_frames,
-            ai_http_request
+            ai_http_request,
+            ai_image_edit_request
         ])
         .run(tauri::generate_context!())
         .expect("error while running Iris desktop application");

@@ -1,6 +1,7 @@
 import type { IrisMask, IrisRecipe, IrisRecipePatch } from '@iris/color-engine';
 
 export type AIProvider = 'openai' | 'gemini';
+export type AIEditMode = 'auto' | 'color_grade' | 'pixel_edit';
 
 export interface AIHttpRequest {
   url: string;
@@ -19,18 +20,55 @@ export interface AIHttpResponse {
 /** Optional pluggable HTTP transport (used in Tauri macOS .app to bypass WKWebView CORS) */
 export type AIHttpTransport = (req: AIHttpRequest) => Promise<AIHttpResponse>;
 
+export interface AIImageEditHttpRequest {
+  url: string;
+  apiKey: string;
+  model: string;
+  prompt: string;
+  imageBase64: string;
+  imageMimeType: string;
+  size: string;
+  quality: 'low' | 'medium' | 'high';
+  signal?: AbortSignal;
+}
+
+/** Optional pluggable multipart transport for OpenAI /images/edits (used in Tauri Rust proxy) */
+export type AIImageEditTransport = (req: AIImageEditHttpRequest) => Promise<AIHttpResponse>;
+
 export interface AIConfig {
   provider: AIProvider;
   apiKey: string;
   baseUrl: string;
   model: string;
+  /** Optional model ID for pixel-level AI image editing (e.g. gpt-image-2 / gpt-image-1 / gemini-2.5-flash-image) */
+  imageModel?: string;
 }
 
 export interface AIModelInfo {
   id: string;
   label: string;
   provider: AIProvider;
+  kind?: 'chat' | 'image';
   recommended?: boolean;
+}
+
+export interface AIImageEditRequest {
+  prompt: string;
+  /** Data URL (data:image/jpeg;base64,... or png) of current photo */
+  imageDataUrl: string;
+  quality?: 'low' | 'medium' | 'high';
+  signal?: AbortSignal;
+}
+
+export interface AIImageEditResult {
+  editedDataUrl: string;
+  mimeType: string;
+  modelUsed: string;
+  provider: AIProvider;
+  summary: string;
+  usage?: {
+    totalTokens?: number;
+  };
 }
 
 export interface HistogramSummary {

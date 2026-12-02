@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   DEFAULT_BASE_URLS,
   DEFAULT_MODELS,
+  fetchAvailableImageModels,
   fetchAvailableModels,
   type AIConfig,
   type AIModelInfo,
@@ -27,8 +28,12 @@ export function AISettingsModal({
   const [apiKey, setApiKey] = useState(config.apiKey);
   const [baseUrl, setBaseUrl] = useState(config.baseUrl || DEFAULT_BASE_URLS[config.provider]);
   const [model, setModel] = useState(config.model || DEFAULT_MODELS[config.provider]);
+  const [imageModel, setImageModel] = useState(config.imageModel || '');
   const [models, setModels] = useState<AIModelInfo[]>(
-    cachedModels.filter((m) => m.provider === config.provider),
+    cachedModels.filter((m) => m.provider === config.provider && m.kind !== 'image'),
+  );
+  const [imageModels, setImageModels] = useState<AIModelInfo[]>(
+    cachedModels.filter((m) => m.provider === config.provider && m.kind === 'image'),
   );
   const [loadingModels, setLoadingModels] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -36,9 +41,12 @@ export function AISettingsModal({
   const handleSwitchProvider = (next: AIProvider) => {
     setProvider(next);
     setBaseUrl(DEFAULT_BASE_URLS[next]);
-    const filtered = cachedModels.filter((m) => m.provider === next);
-    setModels(filtered);
-    setModel(filtered[0]?.id || DEFAULT_MODELS[next]);
+    const filteredChat = cachedModels.filter((m) => m.provider === next && m.kind !== 'image');
+    const filteredImg = cachedModels.filter((m) => m.provider === next && m.kind === 'image');
+    setModels(filteredChat);
+    setImageModels(filteredImg);
+    setModel(filteredChat[0]?.id || DEFAULT_MODELS[next]);
+    setImageModel(filteredImg[0]?.id || '');
     setStatusMsg(null);
   };
 
@@ -51,19 +59,23 @@ export function AISettingsModal({
     setStatusMsg(null);
     const t0 = performance.now();
     try {
-      const list = await fetchAvailableModels(
-        { provider, apiKey: apiKey.trim(), baseUrl: baseUrl.trim() },
-        undefined,
-        irisHttpTransport,
-      );
+      const cfg = { provider, apiKey: apiKey.trim(), baseUrl: baseUrl.trim() };
+      const [chatList, imgList] = await Promise.all([
+        fetchAvailableModels(cfg, undefined, irisHttpTransport),
+        fetchAvailableImageModels(cfg, undefined, irisHttpTransport).catch(() => []),
+      ]);
       const ms = Math.round(performance.now() - t0);
-      setModels(list);
-      if (list.length > 0 && !list.some((m) => m.id === model)) {
-        setModel(list[0].id);
+      setModels(chatList);
+      setImageModels(imgList);
+      if (chatList.length > 0 && !chatList.some((m) => m.id === model)) {
+        setModel(chatList[0].id);
+      }
+      if (imgList.length > 0 && !imgList.some((m) => m.id === imageModel)) {
+        setImageModel(imgList[0].id);
       }
       setStatusMsg({
         kind: 'ok',
-        text: `连接成功 (${ms}ms) · 已拉取 ${list.length} 个可用模型`,
+        text: `连接成功 (${ms}ms) · 已拉取 ${chatList.length} 个调色模型${imgList.length ? ` + ${imgList.length} 个创意改图模型` : ''}`,
       });
     } catch (err) {
       setStatusMsg({
@@ -81,10 +93,12 @@ export function AISettingsModal({
       apiKey: apiKey.trim(),
       baseUrl: baseUrl.trim() || DEFAULT_BASE_URLS[provider],
       model: model.trim() || DEFAULT_MODELS[provider],
+      imageModel: imageModel.trim(),
     };
     const mergedCache = [
       ...cachedModels.filter((m) => m.provider !== provider),
       ...models,
+      ...imageModels,
     ];
     onSave(nextConfig, mergedCache);
     onClose();
@@ -224,6 +238,39 @@ export function AISettingsModal({
                 {statusMsg.kind === 'ok' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
                 <span className="break-all">{statusMsg.text}</span>
               </div>
+            )}
+          </div>
+
+          {/* Image Edit Model Selector (gpt-image-2 / gpt-image-1 / Gemini Image) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] text-[#A0A0AA]">创意改图模型（像素级添加/消除物体）</label>
+              <span className="text-[10px] text-[#6E6E78]">留空则自动探测可用 gpt-image 模型</span>
+            </div>
+            {imageModels.length > 0 ? (
+              <select
+                value={imageModel}
+                onChange={(e) => setImageModel(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#141416] border border-[#343844] focus:border-[#38BDF8] outline-none text-[#ECECEF] mono-num text-[12px]"
+              >
+                {!imageModels.some((m) => m.id === imageModel) && imageModel && (
+                  <option value={imageModel}>{imageModel}（当前）</option>
+                )}
+                {imageModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.recommended ? '★ ' : ''}
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={imageModel}
+                onChange={(e) => setImageModel(e.target.value)}
+                placeholder={provider === 'openai' ? '自动选择（如 gpt-image-2 / gpt-image-1）' : 'gemini-2.5-flash-image-preview'}
+                className="w-full px-3 py-2 rounded-lg bg-[#141416] border border-[#343844] focus:border-[#38BDF8] outline-none text-[#ECECEF] mono-num text-[12px]"
+              />
             )}
           </div>
 

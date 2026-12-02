@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { AIConfig } from '@iris/ai-orchestrator';
+import type { AIConfig, AIEditMode } from '@iris/ai-orchestrator';
 import {
   DEFAULT_CURVE,
   HSL_COLOR_IDS,
@@ -34,6 +34,8 @@ interface InspectorPanelProps {
   recipe: IrisRecipe;
   aiHistory: AIEditRecord[];
   aiConfig: AIConfig;
+  aiEditMode: AIEditMode;
+  hasPixelEdit: boolean;
   aiLoading: boolean;
   aiError: string | null;
   histogram: HistogramData | null;
@@ -44,6 +46,8 @@ interface InspectorPanelProps {
   showMaskHandle: boolean;
   onChangeRightTab: (tab: RightTab) => void;
   onChangeEditSub: (sub: EditSubTab) => void;
+  onChangeAIEditMode: (mode: AIEditMode) => void;
+  onResetPixelEdit: () => void;
   onUpdateRecipe: (updater: (prev: IrisRecipe) => IrisRecipe) => void;
   onRunAI: (prompt: string, referenceDataUrl?: string) => void;
   onOpenAISettings: () => void;
@@ -59,6 +63,8 @@ export function InspectorPanel({
   recipe,
   aiHistory,
   aiConfig,
+  aiEditMode,
+  hasPixelEdit,
   aiLoading,
   aiError,
   histogram,
@@ -69,6 +75,8 @@ export function InspectorPanel({
   showMaskHandle,
   onChangeRightTab,
   onChangeEditSub,
+  onChangeAIEditMode,
+  onResetPixelEdit,
   onUpdateRecipe,
   onRunAI,
   onOpenAISettings,
@@ -282,6 +290,53 @@ export function InspectorPanel({
               </button>
             )}
 
+            {/* AI Mode Switcher: Auto Intent / Non-Destructive Color Grade / Generative Pixel Edit */}
+            <div className="space-y-1">
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#141416] border border-[#2A2A30] text-[10px]">
+                {(
+                  [
+                    { id: 'auto', label: '智能识别' },
+                    { id: 'color_grade', label: '无损调色' },
+                    { id: 'pixel_edit', label: '像素改图' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => onChangeAIEditMode(m.id)}
+                    className={`py-1 rounded-md font-medium transition ${
+                      aiEditMode === m.id
+                        ? m.id === 'pixel_edit'
+                          ? 'bg-[#2E253B] text-[#C084FC]'
+                          : 'bg-[#2A2A32] text-[#38BDF8]'
+                        : 'text-[#A0A0AA] hover:text-[#ECECEF]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-[#6E6E78] px-0.5">
+                <span>
+                  {aiEditMode === 'auto'
+                    ? '自动区分调色滑块与增删物体改图'
+                    : aiEditMode === 'pixel_edit'
+                      ? `调用 ${aiConfig.imageModel || 'gpt-image'} 生成像素改图图层`
+                      : '仅改无损调色参数，零像素重绘'}
+                </span>
+                {hasPixelEdit && (
+                  <button
+                    type="button"
+                    onClick={onResetPixelEdit}
+                    className="text-[#C084FC] hover:text-white underline shrink-0 ml-1"
+                  >
+                    还原原片像素
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="rounded-lg border border-[#343844] focus-within:border-[#38BDF8] bg-[#141519] transition">
               {refImage && (
                 <div className="px-2.5 pt-2 flex items-center gap-2">
@@ -349,14 +404,27 @@ export function InspectorPanel({
             )}
 
             <div className="space-y-1.5">
-              <div className="text-[10px] text-[#6E6E78]">独立维度快捷指令：</div>
+              <div className="text-[10px] text-[#6E6E78]">
+                {aiEditMode === 'pixel_edit' ? '创意改图快捷指令：' : '快捷指令（调色与改图）：'}
+              </div>
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { label: '控制点去雾', prompt: '在远山位置放一个控制点局部去雾，保留前景雾气' },
-                  { label: '剔除黄紫杂色', prompt: '去掉画面发脏的黄紫杂色，让色彩更干净' },
-                  { label: '柔和 S 曲线', prompt: '拉一条柔和 S 曲线，高光压回来出细节' },
-                  { label: '三原色青橙', prompt: '三原色蓝原色偏青、红原色微暖，做电影青橙' },
-                ].map((item) => (
+                {(aiEditMode === 'pixel_edit'
+                  ? [
+                      { label: '前景放只小猫', prompt: '在前景湖边草地上自然地放一只可爱的橘色小猫' },
+                      { label: '天空加极光', prompt: '在夜空与雪山上方自然融入淡淡的绿色极光' },
+                      { label: '消除杂物路人', prompt: '自然消除画面边缘的杂物和路人，保持风光纯净' },
+                      { label: '加几只飞鸟', prompt: '在远山天空中自然点缀几只展翅高飞的飞鸟' },
+                    ]
+                  : [
+                      { label: '控制点去雾', prompt: '在远山位置放一个控制点局部去雾，保留前景雾气' },
+                      { label: '剔除黄紫杂色', prompt: '去掉画面发脏的黄紫杂色，让色彩更干净' },
+                      { label: '柔和 S 曲线', prompt: '拉一条柔和 S 曲线，高光压回来出细节' },
+                      { label: '三原色青橙', prompt: '三原色蓝原色偏青、红原色微暖，做电影青橙' },
+                      ...(aiEditMode === 'auto'
+                        ? [{ label: '✨ 放只小猫', prompt: '在前景草地上自然地放一只可爱的橘色小猫' }]
+                        : []),
+                    ]
+                ).map((item) => (
                   <button
                     key={item.label}
                     type="button"
@@ -428,6 +496,11 @@ export function InspectorPanel({
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="text-[#ECECEF] truncate flex items-center gap-1">
+                        {rec.mode === 'pixel_edit' && (
+                          <span className="px-1 rounded bg-[#C084FC]/15 text-[#C084FC] text-[9px] shrink-0">
+                            像素改图
+                          </span>
+                        )}
                         {rec.referenceUsed && (
                           <span className="px-1 rounded bg-[#38BDF8]/15 text-[#38BDF8] text-[9px] shrink-0">
                             参考图

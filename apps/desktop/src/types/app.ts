@@ -7,6 +7,7 @@ export type EditSubTab = 'light' | 'curve' | 'color' | 'cal';
 
 export interface AIEditRecord {
   id: string;
+  mode?: 'color_grade' | 'pixel_edit';
   prompt: string;
   summary: string;
   explanation?: string;
@@ -14,6 +15,7 @@ export interface AIEditRecord {
   tokensUsed?: number;
   referenceUsed?: boolean;
   beforeRecipe: IrisRecipe;
+  beforeSrc?: string;
   createdAt: number;
 }
 
@@ -22,6 +24,8 @@ export interface PhotoItem {
   name: string;
   path: string;
   src: string;
+  /** Original untouched image URL preserved whenever AI pixel editing creates a new layer */
+  originalSrc?: string;
   ext: string;
   isRaw: boolean;
   camera: string;
